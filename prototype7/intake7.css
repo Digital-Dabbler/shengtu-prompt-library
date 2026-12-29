@@ -1,0 +1,10 @@
+.in7 { overflow-wrap:anywhere; text-wrap:pretty; }
+#detail .in7 { margin:16px 0; }
+.in7 input:not([type]) { width:100%; min-width:0; padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--paper); }
+#detail .in7 button { padding:8px; min-height:32px; }
+#detail .in7-thumb img { width:80px; height:80px; object-fit:contain; border-radius:8px; }
+#reverse .in7 .rv-bar { flex-wrap:wrap; }
+#reverse .in7 .rv-samples img { aspect-ratio:1.16; }
+#reverse .in7 .rv-samples button { white-space:normal; }
+#reverse .in7 .rv-actions { margin-bottom:8px; flex-wrap:wrap; }
+#reverse .in7-prompt { white-space:pre-wrap; user-select:text; line-height:1.8; margin:12px 0 18px; }

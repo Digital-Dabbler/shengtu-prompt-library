@@ -1,0 +1,24 @@
+/* 与收录页共用文字、主题色和焦点样式。结果列表和提交区互不滚动遮挡。 */
+#reverse .p74 { margin-top:16px; min-width:0; overflow-wrap:anywhere }
+#reverse .p74list { display:grid; gap:8px; grid-template-columns:minmax(0,1fr) }
+#reverse .p74 article { padding:8px; background:var(--paper); border-radius:12px }
+#reverse .p74line, #reverse .p74 label { display:flex; align-items:center; gap:4px }
+#reverse .p74line span { flex:1; min-width:0; margin-left:4px }
+#reverse .p74line strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#reverse .p74line small { margin-top:4px }
+#reverse .p74 input { accent-color:var(--accent); margin:0 4px 0 0; width:16px; height:16px; flex:none }
+#reverse .p74 [data-p74=zoom] { cursor:zoom-in; flex:none }
+#reverse .p74 [data-p74=zoom]:has(img) { padding:0 }
+#reverse .p74 [data-p74=open] { flex:1; min-width:0; padding:0; text-align:left }
+#reverse .p74 [data-p74=open]::after { content:''; width:6px; height:6px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); margin:0 8px }
+#reverse .p74 [data-p74=open][aria-expanded=true]::after { transform:rotate(225deg) }
+#reverse .p74 img { display:block; width:48px; height:48px; object-fit:cover; border-radius:4px }
+#reverse .p74 textarea { margin:8px 0 0; height:clamp(120px,22dvh,240px); display:block }
+#reverse .p74tools { margin-top:8px }
+#reverse .p74head:not(:empty) { margin-bottom:8px }
+#reverse .p74head, #reverse .p74tools .p74line { flex-wrap:wrap; row-gap:8px }
+#reverse .p74 label { min-height:32px; cursor:pointer }
+#reverse .p74 [data-p74=save], #reverse .p74 [data-p74=cancel] { margin-left:auto }
+#reverse .p74 [data-p74=save] { padding:8px 12px; color:var(--paper); background:var(--accent); font-weight:600 }
+#reverse .p74 [data-p74=open], #reverse .p74 [data-p74=retry] { color:var(--accent) }
+#reverse .p74 [role=alert] { margin:8px 0 0 }

@@ -1,0 +1,29 @@
+/* 沿用收录页的操作、配色和焦点样式，只有批次内容改变排版。 */
+#reverse .bu-tabs { display:flex; gap:4px; margin-bottom:12px; }
+#reverse .bu-tabs button:disabled { opacity:1; color:var(--accent); background:var(--soft); font-weight:600; cursor:default; }
+#reverse .bu-photos { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(96px,100%),1fr)); gap:8px; }
+#reverse .bu-photos > div { min-width:0; text-align:center; }
+#reverse .bu-photos > div:not(:only-child) img { height:auto; aspect-ratio:1; }
+#reverse .bu-photos > div > button + button { font-size:12px; line-height:16px; }
+#reverse .bu-photos:not(:empty) + .rv-drop { min-height:40px; margin-top:8px; }
+#reverse .bu-segments { max-height:32dvh; overflow:auto; padding-left:24px; margin:8px 0; list-style:decimal; }
+#reverse .bu-segments li { white-space:pre-wrap; margin-bottom:8px; user-select:text; }
+#reverse .bu-segments li::marker { color:var(--accent); }
+#reverse .sm7 .sm-auto + .rv-actions { margin-top:12px; }
+#reverse .sm7 .bu-record small, #reverse .bu-row small { white-space:normal; overflow-wrap:anywhere; }
+#reverse .bu-row { display:flex; align-items:center; gap:8px; margin:16px 0; }
+#reverse .bu-row span { min-width:0; flex:1; }
+#reverse .bu-row small { margin-top:4px; white-space:pre-wrap; user-select:text; }
+#reverse .bu-row .bu-mini { flex:none; padding:0; cursor:zoom-in; }
+#reverse .bu-mini img { width:48px; height:48px; border-radius:8px; object-fit:cover; }
+#reverse [data-bulk-progress]:not(:empty) { color:var(--accent); margin:8px 0; text-align:center; }
+#reverse .bu-pick, #reverse .bu-options { display:flex; align-items:center; gap:8px; }
+#reverse .bu-pick .rv-record { flex:1; min-width:0; }
+#reverse .bu-options { flex-wrap:wrap; margin-bottom:8px; }
+#reverse .bu-options .sm-auto { margin:0; }
+#reverse [data-history-group] { padding:4px 0; border-bottom:1px solid var(--line); }
+#reverse [data-history-group] .rv-actions { justify-content:flex-end; margin:0 0 8px; }
+#reverse [data-history-group] details { margin:0; }
+#reverse [data-history-group] summary { width:fit-content; margin-left:auto; font-size:12px; line-height:16px; }
+#reverse [data-history-group]:not(:has(details[open])) .bu-pick input { display:none; }
+#reverse [data-history-group] .rv-actions button { flex:none; font-size:12px; line-height:16px; padding:4px 8px; }

@@ -1,0 +1,456 @@
+// 小库的对话存于服务端；未发送的草稿只在本页按会话暂存。
+import {accept,lengthOf,readAttachments,uploadBooks} from './attachments79.mjs'
+import {position} from './model.mjs'
+import {renderMarkdown} from './markdown713.mjs'
+const fresh=()=>({text:'',steer:'',items:[],images:[],files:[]})
+const picker=`<input type="file" hidden multiple accept="${accept}">`
+const parseInfo='选择 Office 或 PDF 后，原件会传到当前词库服务所在的电脑，只在内存中解析文字，不保存原件，也不调用模型。'
+const hint='发送给小库 · 可能产生模型费用 · Ctrl + Enter'
+function policy({enabled,privacy},brief=false){
+ const model=privacy?`${privacy.endpoint||privacy.provider} / ${privacy.model?.replace?.(privacy.provider+'/','')??'未设置'}`:enabled?'已启用':'未启用'
+ if(brief)return `近期对话、附件和引用素材可能会交给模型（${model}）处理，并产生费用。`
+ if(privacy?.native===true)return `小库对话模型：${model}\n\n添加附件时不会上传或调用模型。发送后，文件和图片原件（含原始元数据）会在词库服务所在电脑上随本会话长期保存，同一会话可继续使用。\n\n发送、追加要求或重新生成时，对话、图片、文件名和引用素材会交给模型，可能产生费用。模型可按需读取附件内容，检索你有权查看的私人和公共素材。\n\n修改词库仍需你确认。收录页的图片反推和文字提词使用独立配置。`
+  return `小库对话模型：${model}\n\n输入文字或添加素材不会调用模型。${parseInfo}图片会压成静态图，文本和代码只按文字读取。\n\n发送后，压缩图片、文件名和提取的文字会存入当前会话历史。发送或重新生成时，近期对话、图片、文件内容和引用素材会交给模型，可能产生费用。长文件会自动选段。模型还可按需检索当前库中你能查看的私人及公共素材，并将相关结果用于后续请求。\n\n修改词库仍需你确认。收录页的图片反推和文字提词使用独立配置。`
+}
+const verbs={save:'新增',edit:'修改',delete:'删除',share:'申请投稿',restore:'恢复',restoreVersion:'恢复版本',undo:'撤销'},kinds={term:'小词',prompt:'提示词',plan:'方案'}
+const fields={title:'名称',text:'正文',avoid:'避免',usage:'用法',styleText:'风格',browseCategory:'分类',visualRole:'画面作用',quote:'原句'}
+const photo=url=>/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(url)
+
+function preview(p){
+ if(!p||!Object.hasOwn(verbs,p.action)||(!Object.hasOwn(kinds,p.kind)&&p.action!=='undo'))return null
+ const verb=verbs[p.action],kind=kinds[p.kind]
+ const describe=row=>Object.entries(fields).filter(([key])=>row[key]||p.before?.[key]||p[key])
+  .map(([key,label])=>`${label}：${row[key]||'（空）'}`).join('\n')
+ const before=p.before?`修改前\n${describe(p.before)}\n\n修改后\n`:''
+ const title=p.action==='undo'?'撤销个人词库变更':p.action==='restoreVersion'?`恢复${kind}的历史版本`:`${verb}个人词库中的${kind}`
+ return {verb,title,body:before+describe(p)}
+}
+
+export function mountChat(root,ctx){
+ const {esc,icon}=ctx,drafts=new Map(),expanded=new WeakSet(),codes=[]
+ let parseAccepted=false
+ let session,sessions,enabled,draft,mode,busy,error,timer,serial=0,privacy,accepted
+ root.dataset.chat78=''
+ function reset(){
+  clearTimeout(timer);serial++;drafts.clear();draft=fresh();session=null;sessions=[];enabled=null
+  privacy=accepted=null;parseAccepted=false;busy=false;mode='mini';error='';draw()
+ }
+ function has(id){return draft.items.some(x=>x.id===id)}
+ function filesReady(){
+  if(!draft.files.some(f=>!!(f.data||f.book)!==(privacy?.native===true)))return true
+  ctx.toast('附件处理方式已变更，请移除文件后重新添加。');return false
+ }
+ function add({id,title}){
+  if(!id||has(id))return false
+  if(busy||steering()){ctx.toast('小库正在处理，请稍后再添加。');return false}
+  if(draft.items.length>=10){ctx.toast('一次最多引用 10 项素材。');return false}
+  draft.items.push({id,title});if(mode==='mini')mode='quick'
+  draw();ctx.changed();return true
+ }
+ function button(action,label,i=0,disabled=false){
+  return `<button data-chat="${action}" data-i="${i}"${action==='send'?` title="${hint}"`:''}${disabled?' disabled':''}>${label}</button>`
+ }
+ function batchPreview(m){
+  const {items}=m.proposal
+  if(!Array.isArray(items)||!items.length)return null
+  const rows=items.map(preview)
+  if(rows.some(p=>!p))return null
+  const excluded=draft.excluded?.get(m.id)
+  const selected=rows.flatMap((_,j)=>excluded?.has(j)?[]:[j])
+  return {rows,selected}
+ }
+ function proposal(m,i,locked){
+  if(!m.proposal)return ''
+  const batch=m.proposal.action==='batch',p=batch?batchPreview(m):preview(m.proposal)
+  if(!p)return '<small>提案内容不完整，无法批准。请重新生成。</small>'
+  const pending=!m.approving&&!m.approved&&!m.rejected&&!m.undone
+  const content=batch?`<strong>共 ${p.rows.length} 项变更</strong>`+p.rows.map((row,j)=>{
+   const summary=`${row.verb} · ${m.proposal.items[j].title||row.title}`
+   const check=pending?`<input type="checkbox" name="proposalItem" data-i="${i}" value="${j}" aria-label="选择${esc(summary)}"${p.selected.includes(j)?' checked':''}${locked?' disabled':''}>`:''
+   const skipped=m.approved&&Array.isArray(m.selected)&&!m.selected.includes(j)
+   return `<div class="ch-change">${check}<details><summary>${esc(summary)}${skipped?'（未执行）':''}</summary><p>${esc(row.title+'\n'+row.body)}</p></details></div>`
+  }).join(''):`<strong>${esc(p.title)}</strong><p>${esc(p.body)}</p>`
+  let controls='已确认执行'
+  if(m.approving)controls='保存状态不确定，请先查看变更记录。'
+  else if(m.undone)controls='已撤销'
+  else if(m.rejected)controls='已取消'
+  else if(m.approved&&m.approvedBatch)controls+=button('undoApproved','撤销本次变更',i,locked)
+  else if(pending)controls=batch?button('reject','取消整组',i,locked)+button('approve',`核对所选 ${p.selected.length} 项`,i,locked||!p.selected.length):button('approve',`核对并${p.verb}`,i,locked)
+  return `<section class="ch-proposal">${content}<div class="dk-line">${controls}</div></section>`
+ }
+ async function decide(m,action){
+  if(!m?.proposal||m.approving||m.rejected||m.undone||draft.edit)return
+  if(action==='undoApproved'){
+   if(m.approved&&m.approvedBatch)return run(action,{...current(),messageId:m.id})
+   return
+  }
+  if(m.approved)return
+  const batch=m.proposal.action==='batch',epoch=ctx.epoch(),ticket=serial
+  const p=batch?batchPreview(m):preview(m.proposal)
+  if(!p)return
+  if(action==='reject')return batch&&run(action,{...current(),messageId:m.id})
+  if(batch&&!p.selected.length)return
+  const body=batch?p.selected.map(j=>`${j+1}. ${p.rows[j].title}\n${p.rows[j].body}`).join('\n\n'):p.body
+  try{
+   const ok=await ctx.confirm(batch?`执行所选 ${p.selected.length} 项变更？`:p.title+'？',body,batch?'确认执行':`确认${p.verb}`)
+   if(ok&&epoch===ctx.epoch()&&ticket===serial)return run('approve',{...current(),messageId:m.id,...batch&&{selected:p.selected}})
+  }catch{if(ticket===serial&&epoch===ctx.epoch())ctx.toast('无法打开确认窗口，请重试。')}
+ }
+ function attachments(row,turn=''){
+  const {images=[],files=[]}=row,open=expanded.has(row)
+  const remove=(action,i,label)=>turn===''?`<button data-chat="${action}" data-i="${i}" aria-label="移除${label}" ${busy?'disabled':''}>${icon('close')}</button>`:''
+  const pics=images.slice(0,open?images.length:3).map((url,i)=>photo(url)?`<div class="dk-file ch-photo">
+   <button data-chat="zoom" data-i="${i}" data-turn="${turn}"><img loading="lazy" src="${url}" alt="查看图片 ${i+1}"><b>${i+1}</b></button>
+   ${remove('detach',i,'图片 '+(i+1))}</div>`:'').join('')
+  const toggle=images.length>3?`<button data-chat="toggleImages" data-turn="${turn}" aria-expanded="${open}" title="${open?'收起':'展开'}图片">${open?'收起':`+${images.length-3}`}</button>`:''
+  const docs=files.map((f,i)=>{
+   const size=f.size>=1048576?(f.size/1048576).toFixed(1)+' MB':f.size>=1024?Math.ceil(f.size/1024)+' KB':f.size?f.size+' B':''
+   const detail=[size,f.sections?`已解析 ${lengthOf(f)} 字`:turn===''?'待发送原件':'按需读取',f.note].filter(Boolean).join(' · ')
+   return `<div class="dk-file"><span tabindex="0" class="ch-doc" data-info="${esc(f.name+'\n'+detail)}">${esc(f.name)}<small>${esc(detail)}</small></span>${remove('detachFile',i,esc(f.name))}</div>`
+  }).join('')
+  return `${pics?`<div class="dk-files ch-pics">${pics}${toggle}</div>`:''}${docs?`<div class="dk-files">${docs}</div>`:''}`
+ }
+ function hidePeek(){root.querySelector('.ch-peek')?.hidePopover?.()}
+ root.onpointerover=root.onfocusin=e=>{
+  const target=e.target.closest('[data-chat=zoom],.ch-doc')
+  if(!target||target.contains(e.relatedTarget)||e.pointerType==='touch')return
+  const peek=root.querySelector('.ch-peek')
+  if(!peek?.showPopover)return
+  const win=root.ownerDocument.defaultView,box=target.getBoundingClientRect()
+  const p=position(win.innerWidth,win.innerHeight,box),src=target.querySelector('img')?.src
+  if(photo(src))peek.innerHTML=`<img src="${src}" alt="图片预览" style="height:${Math.max(0,p.height-18)}px">`
+  else peek.textContent=target.dataset.info
+  Object.assign(peek.style,{left:p.left+'px',top:p.top+'px',width:p.width+'px',maxHeight:p.height+'px'})
+  peek.showPopover()
+  if(p.top<box.top)peek.style.top=box.top-peek.offsetHeight-6+'px'
+ }
+ root.onpointerout=root.onfocusout=e=>{
+  const target=e.target.closest('[data-chat=zoom],.ch-doc')
+  if(target&&!target.contains(e.relatedTarget))hidePeek()
+ }
+ root.addEventListener?.('scroll',hidePeek,true)
+ function context(){
+  const {items,images,files}=draft
+  const parts=[items.length&&`${items.length} 项素材`,images.length&&`${images.length} 张图`,files.length&&`${files.length} 个文件`].filter(Boolean)
+  return parts.length?'本轮：'+parts.join('、'):''
+ }
+ async function confirmParse(active){
+  const key=ctx.chatAccount&&`swc:chat-parse:${ctx.chatAccount}`
+  if(key)try{parseAccepted=localStorage.getItem(key)==='1'||parseAccepted}catch{}
+  if(parseAccepted)return true
+  if(!await ctx.confirm('解析文档？',parseInfo+'发送后，文件名和解析文字会存入会话历史并供模型使用。','继续解析')||!active())return false
+  parseAccepted=true
+  if(key)try{localStorage.setItem(key,'1')}catch{}
+  return true
+ }
+ async function attach(files){
+  if(!files.length)return
+  if(busy||session?.running||draft.edit)return ctx.toast('请等处理或手改结束后再添加附件。')
+  const ticket=++serial,epoch=ctx.epoch(),active=()=>ticket===serial&&epoch===ctx.epoch()
+  busy=true;draw()
+  try{
+   if(ctx.live&&enabled===null&&!privacy){
+    const info=await ctx.api({op:'chat',action:'privacy'})
+    if(!active())return
+    privacy=info.privacy
+   }
+   if(!filesReady())return
+   const next=await readAttachments(files,draft,{active,api:ctx.api,privacy,confirmParse:()=>confirmParse(active)})
+   if(!next||!active())return
+   Object.assign(draft,next)
+   if(mode==='mini')mode='quick'
+  }catch(e){if(active()&&!e.stale)ctx.toast('本次未添加：'+e.message)}
+  finally{if(active()){busy=false;draw()}}
+ }
+ function turn(m,i){
+  const locked=busy||session.running||!!draft.edit
+  const retry=button('retry','重新生成',i,locked)
+  const parent=session.messages.findIndex(x=>x.id===m.parentId)
+  const from=parent<0?'':` · 接第 ${parent+1} 条`
+  const sources=m.materials?.map(x=>esc(x.title)).join('、')
+  const refs=sources?`<small>引用：${sources}</small>`:''
+  const note=m.attachmentNote?`<small>${esc(m.attachmentNote)}</small>`:''
+  if(m.role==='user')return `<div class="dk-brief"><small>第 ${i+1} 条${from}</small><p>${esc(m.text)}</p>${refs}${attachments(m,i)}${note}
+   ${!session.running&&i===session.messages.length-1?retry:''}</div>`
+  return `<article class="dk-turn"><strong>第 ${i+1} 条${from}</strong>${renderMarkdown(m.text,codes)}${refs}${note}
+   <div class="dk-line">${button('copy','复制',i)}${button('branch','从这里继续',i,locked)}${button('edit','手改',i,locked)}${retry}</div>${proposal(m,i,locked)}</article>`
+ }
+ function steering(){return privacy?.native===true&&session?.running}
+ // 尚未查询能力时不能先截断草稿；明确为旧模式后才使用旧限制。
+ function textLimit(){return privacy?.native===true||(!privacy&&enabled===null)?'':' maxlength="20000"'}
+ function steerInput(){
+  return `<textarea name="text" rows="1" aria-label="追加要求" placeholder="追加要求，仅文字" ${busy?'disabled':''}>\n${esc(draft.steer)}</textarea>`
+ }
+ function composer(items,locked){
+  if(steering())return `${steerInput()}<div class="dk-line">${button('stop','停止',0,busy)}${button('steer','追加',0,busy)}</div>`
+  if(draft.edit&&!session?.running)return `<strong>手改为新版本，原回复保留</strong>
+   <textarea name="edit" rows="6"${textLimit()} aria-label="手改正文" ${locked?'disabled':''}>\n${esc(draft.edit.text)}</textarea>
+   <div class="dk-line">${button('cancel','取消')}${button('apply','保留新版',0,locked)}</div>`
+   const parent=session?.messages.findIndex(m=>m.id===draft.parentId)??-1
+  return `${parent<0?'':button('cancel',`接第 ${parent+1} 条继续 · 取消`)}
+   ${items?`<div class="dk-items">${items}</div>`:''}${attachments(draft)}
+   <textarea name="text" rows="${mode==='quick'?1:3}"${textLimit()} aria-label="发送给小库" placeholder="描述画面，或继续修改上一版" ${locked?'disabled':''}>\n${esc(draft.text)}</textarea>
+   ${picker}
+    <div class="dk-line">${button('attach',icon('plus')+'附件',0,locked)}<small class="ch-count">${context()}</small>${session?.running?button('stop','停止',0,busy):button('send','发送',0,busy)}</div>`
+  }
+ function glyph(action,label,name,disabled=false){
+  return `<button data-chat="${action}" aria-label="${label}" title="${label}" ${disabled?'disabled':''}>${icon(name)}</button>`
+ }
+ function models(){return privacy?.native===true&&Array.isArray(privacy.models)?privacy.models.filter(id=>typeof id==='string'&&id):[]}
+ function sessionTools(locked){
+  if(privacy?.native!==true||!session)return ''
+  const options=models().map(id=>`<option value="${esc(id)}"${id===privacy.model?' selected':''}>${esc(id)}</option>`).join('')
+  return `<div class="dk-line ch-session">${options?`模型<select name="model" aria-label="切换模型" ${locked?'disabled':''}>${options}</select>`:''}${button('deleteSession','删除会话',0,locked)}</div>`
+ }
+ function fitInput(input){
+  if(!input?.style)return
+  const top=input.scrollTop
+  input.style.height='auto'
+  input.style.height=input.scrollHeight+'px'
+  input.scrollTop=top
+ }
+ if(typeof ResizeObserver!=='undefined'){
+  let width
+  new ResizeObserver(([entry])=>{
+   if(width===entry.contentRect.width)return
+   width=entry.contentRect.width;fitInput(root.querySelector('textarea'))
+  }).observe(root)
+ }
+ function draw(){
+  render()
+  fitInput(root.querySelector('textarea'))
+  const log=root.querySelector('.dk-log');if(log)log.scrollTop=log.scrollHeight
+ }
+ function render(){
+   codes.length=0
+   root.dataset.mode=mode
+   const full=mode==='focus',locked=busy||session?.running
+   const work=root.ownerDocument?.getElementById('work')
+   if(work)work.inert=full
+    if(mode==='mini'){
+     if(steering()){
+      root.innerHTML=`<div class="dk-mini">${steerInput()}${glyph('quick','快捷对话','spark')}${glyph('steer','追加要求','up',busy)}${glyph('stop','停止生成','stop',busy)}${glyph('open','展开小库','expand')}</div>${error?`<small role="status">${esc(error)}</small>`:''}`
+      return
+     }
+    const count=draft.items.length+draft.images.length+draft.files.length
+    root.innerHTML=`<div class="dk-mini">
+     ${glyph('attach','添加图片或文件，也可拖入或粘贴','plus',locked||draft.edit)}${picker}
+     <textarea name="text" rows="1"${textLimit()} aria-label="发送给小库" placeholder="有什么想法，告诉小库…" ${locked?'disabled':''}>\n${esc(draft.text)}</textarea>
+     ${count||draft.edit||draft.parentId?button('quick',draft.edit?'手改':count?`${count} 项`:'分支'):glyph('quick','快捷对话','spark')}
+      ${session?.running?glyph('stop','停止生成','stop',busy):glyph('send',hint,'up',busy||draft.edit)}
+     ${glyph('open','展开小库','expand')}</div>
+      ${error?`<small role="status">${esc(error)}</small>`:''}`
+    return
+   }
+  const options=sessions.map(x=>`<option value="${esc(x.id)}"${x.id===session?.id?' selected':''}>${esc(x.title)}</option>`).join('')
+  const items=draft.items.map((x,i)=>button('remove',`<span>${esc(x.title)}</span>${icon('close')}`,i,busy)).join('')
+  const messages=session?.messages||[]
+  const start=full?0:Math.max(0,messages.length-2)
+  root.innerHTML=`<div class="dk-head dk-line"><strong>小库</strong>
+   ${full?`<select name="session" aria-label="切换会话" ${locked?'disabled':''}>${options||'<option>新对话</option>'}</select>
+   ${button('new','新对话',0,locked)}${glyph('quick','快捷对话','down')}`:`<small>${draft.items.length?`已选 ${draft.items.length} 项`:'快捷对话'}</small>${glyph('open','完整展开','expand')}`}${button('min','收起')}</div>
+    ${full?sessionTools(locked):''}
+    ${messages.length||full?`<div class="dk-log" role="log" tabindex="0">${messages.slice(start).map((m,i)=>turn(m,start+i)).join('')||'<p>直接说说想画什么，也可以添加素材。</p>'}</div>`:''}
+   <div class="dk-composer">
+    <small role="status">${esc(error||(busy?'正在处理…':session?.running?'生成中，停止后可切换会话。':session?.error))}${error?button('open','刷新会话'):''}</small>
+    ${composer(items,locked)}
+   </div><div class="ch-peek" popover="manual" role="tooltip"></div>`
+ }
+ function current(){return session?{sessionId:session.id}:{}}
+ async function run(action,args={},poll=false){
+  if(busy)return
+  clearTimeout(timer)
+  const ticket=++serial,epoch=ctx.epoch(),active=()=>ticket===serial&&ctx.epoch()===epoch
+  if(!poll){busy=true;error='';draw()}
+  try{
+   if(action==='deleteSession'){
+    const ok=await ctx.confirm('删除会话？',`将删除「${session.title}」的聊天记录、附件和未发送草稿，无法撤销。`,'确认删除')
+    if(!ok||!active())return
+   }
+   if(action==='send'||action==='retry'||action==='steer'){
+    const notice=JSON.stringify([privacy?.provider,privacy?.model,privacy?.version])
+    const key=ctx.chatAccount&&`swc:chat-notice:${privacy?.native===true?'native:':''}${ctx.chatAccount}`
+    if(key)try{accepted=localStorage.getItem(key)??accepted}catch{}
+    if(accepted!==notice){
+     const ok=await ctx.confirm('关于小库助手',policy({enabled,privacy},true),'知道了，继续')
+     if(!active()||!ok)return
+     accepted=notice
+     if(key)try{localStorage.setItem(key,notice)}catch{}
+    }
+    if(privacy)args.notice=notice
+   }
+   if(action==='send'&&privacy?.native&&args.files){
+    args.files=await uploadBooks(args.files,body=>{if(!active())throw Error('发送已取消');return ctx.api(body)})
+    if(!active())return
+   }
+   const request={op:'chat',action,...args}
+   let result=await ctx.api(request)
+   if(!active())return
+   if(result.confirmBatch){
+    const {images,groups,maxCalls,token}=result.confirmBatch
+    const ok=await ctx.confirm('分批分析图片？',`共 ${images} 张图，将分 ${groups} 组分析并汇总，最多调用模型 ${maxCalls} 次，可能产生额外费用。`,'同意并继续')
+    if(!ok||!active())return
+    result=await ctx.api({...request,batchToken:token})
+    if(result.confirmBatch)throw Error('分批确认已失效，请重新发送。')
+   }
+   if(!active())return
+   if(action==='send')draft={...fresh(),excluded:draft.excluded}
+   if(action==='steer')draft.steer=''
+   if(draft.steer&&!result.session?.running){
+    draft.text=[draft.text,draft.steer].filter(Boolean).join('\n');draft.steer=''
+    ctx.toast('生成已结束，未发送的追加要求已放回草稿。')
+   }
+   if(action==='edit'||action==='retry'){delete draft.edit;delete draft.parentId}
+   if(action==='deleteSession')drafts.delete(session.id)
+   else if(session)drafts.set(session.id,draft)
+   if(session?.id!==result.session?.id&&session)draft=drafts.get(result.session?.id)||fresh()
+    ;({session,sessions,enabled,privacy}=result)
+   if(!poll)ctx.changed()
+   if(action==='approve'||action==='reject')draft.excluded?.delete(args.messageId)
+   if(action==='approve'||action==='undoApproved'){
+    try{await ctx.refresh()}catch{if(active())error='操作已完成，列表刷新失败，请刷新页面核对。'}
+    if(!active())return
+    if(action==='approve'&&result.approvedBatch){
+     ctx.approvalFeedback?.show('已执行所选变更',{batch:result.approvedBatch},()=>{
+      if(session?.id!==args.sessionId||busy||session.running||draft.edit)return ctx.toast('请回到原会话，等处理结束后在批准卡上撤销。')
+      return decide(session.messages.find(x=>x.id===args.messageId),'undoApproved')
+     })
+    }else ctx.approvalFeedback?.reset()
+   }
+  }catch(e){
+   if(active()&&!e.stale){
+    error=e.message
+    if(['approve','reject','undoApproved'].includes(action)){
+     const m=session.messages.find(x=>x.id===args.messageId)
+     if(m)m.approving=true
+    }
+   }
+  }
+  finally{
+   if(active()){
+    busy=false
+    if(!poll||!session?.running||error){
+     draw()
+     if(mode!=='mini'&&!poll)root.querySelector(session?.running&&!steering()?'[data-chat="stop"]':'textarea')?.focus()
+    }
+    if(session?.running&&!error)timer=setTimeout(()=>run('list',current(),true),1500)
+   }
+  }
+ }
+ root.oninput=({target})=>{
+  if(target.name==='text'||target.name==='edit')fitInput(target)
+  if(target.name==='text')draft[steering()?'steer':'text']=target.value
+  if(target.name==='edit'&&draft.edit)draft.edit.text=target.value
+ }
+ root.onchange=({target})=>{
+  if(target.name==='proposalItem'){
+   const m=session?.messages[target.dataset.i],j=Number(target.value)
+   if(busy||session?.running||draft.edit||m?.proposal?.action!=='batch'||m.approved||m.approving||m.rejected||!m.proposal.items?.[j])return
+   draft.excluded??=new Map()
+   const excluded=draft.excluded.get(m.id)||new Set()
+   if(target.checked)excluded.delete(j);else excluded.add(j)
+   draft.excluded.set(m.id,excluded)
+   const approve=target.closest?.('.ch-proposal')?.querySelector('[data-chat=approve]')
+   const count=m.proposal.items.length-excluded.size
+   if(approve){approve.disabled=!count;approve.textContent=`核对所选 ${count} 项`}
+   return
+  }
+  if(target.type==='file')return attach([...target.files])
+  if(target.name==='session'&&!session?.running)return run('list',{sessionId:target.value})
+  if(target.name==='model'&&session&&!session.running&&target.value!==privacy?.model&&models().includes(target.value))return run('switchModel',{...current(),model:target.value})
+ }
+ root.ondragover=e=>{
+  if(e.dataTransfer.types.includes('Files')){e.preventDefault();root.classList?.add('dk-drag')}
+ }
+ root.ondragleave=()=>root.classList?.remove('dk-drag')
+ root.ondrop=root.onpaste=e=>{
+  const files=(e.dataTransfer||e.clipboardData)?.files
+  root.ondragleave()
+  if(!files?.length)return
+  e.preventDefault();e.stopPropagation?.();return attach([...files])
+ }
+ root.onkeydown=e=>{
+  if(e.isComposing)return
+  if(e.key==='Escape'){e.preventDefault();return act({chat:'min'})}
+  if(e.key==='Enter'&&e.ctrlKey&&e.target.name==='text'){e.preventDefault();return act({chat:steering()?'steer':'send'})}
+ }
+ root.onclick=e=>act(e.target.closest('[data-chat]')?.dataset)
+ function act(data){
+  if(!data)return
+  const {chat,i}=data
+  if(chat==='min'||chat==='quick'||chat==='open'){
+   mode=chat==='min'?'mini':chat==='quick'?'quick':'focus'
+   draw();root.querySelector('textarea')?.focus()
+   if(chat==='open'||chat==='quick'&&enabled===null)return run('list',current())
+   return
+  }
+  if(busy)return
+  if(chat==='copy')return ctx.copy(session.messages[i].text)
+  if(chat==='copyCode'&&typeof codes[i]==='string')return ctx.copy(codes[i])
+  if(chat==='zoom'){
+   hidePeek()
+   const url=(data.turn===''?draft:session.messages[data.turn]).images[i]
+   if(photo(url))ctx.zoom(url)
+   return
+  }
+  if(chat==='attach')return root.querySelector('input[type=file]')?.click()
+  if(chat==='toggleImages'){
+   const row=data.turn===''?draft:session.messages[data.turn]
+   if(expanded.has(row))expanded.delete(row);else expanded.add(row)
+   const log=root.querySelector('.dk-log'),top=log?.scrollTop
+   draw()
+   if(log)root.querySelector('.dk-log').scrollTop=top
+   return
+  }
+  if(chat==='detach'){draft.images.splice(i,1);draft.imageFiles?.splice(i,1);draw();return}
+  if(chat==='detachFile'){draft.files.splice(i,1);draw();return}
+  if(chat==='remove'){draft.items.splice(i,1);ctx.changed();draw()}
+  if(chat==='stop')return run('stop',current())
+  if(chat==='steer'&&steering()){
+   if(!draft.steer.trim())return ctx.toast('请填写要追加的要求。')
+   return run('steer',{...current(),text:draft.steer})
+  }
+  if(session?.running)return
+  if(chat==='deleteSession'&&privacy?.native===true&&session)return run('deleteSession',current())
+  if(chat==='new')return run('new')
+  const m=session?.messages[i]
+  if(['approve','reject','undoApproved'].includes(chat))return decide(m,chat)
+  if(chat==='branch'||chat==='edit'||chat==='cancel'){
+   if(chat==='branch')draft.parentId=m.id
+   if(chat==='edit')draft.edit={messageId:m.id,text:m.text}
+   else if(draft.edit)delete draft.edit
+   else if(chat==='cancel')delete draft.parentId
+   draw();root.querySelector('textarea')?.focus();return
+  }
+  if(chat==='apply'&&draft.edit){
+   if(!draft.edit.text.trim())return ctx.toast('请填写新版正文。')
+   return run('edit',{...current(),...draft.edit})
+  }
+  if(chat==='send'&&!draft.edit){
+   if(!draft.text.trim())return ctx.toast('请告诉小库要做什么。')
+   if(mode==='mini')mode='quick'
+   if(enabled===null){
+    const original=draft
+    return run('list').then(()=>{
+     if(draft===original&&!error&&!session?.running&&mode!=='mini')return act({chat:'send'})
+    })
+   }
+  }
+  if((chat==='send'||chat==='retry')&&enabled===false)return ctx.toast('小库模型未启用，素材不会发送。')
+  if(!enabled||draft.edit)return
+  if(chat==='retry')return run('retry',{...current(),messageId:m.id})
+  if(chat==='send'){
+   const {text,items,images,files,parentId}=draft
+   const native=privacy?.native===true
+   if(!filesReady())return
+   const docs=files
+   const imageFiles=native?draft.imageFiles?.map(({name,data})=>({name,data})):undefined
+   if(native&&images.length!==(imageFiles?.length??0))return ctx.toast('请重新添加图片原件。')
+   return run('send',{...current(),text,ids:items.map(x=>x.id),images,...imageFiles?.length&&{imageFiles},...docs.length&&{files:docs},...parentId&&{parentId}})
+  }
+ }
+ reset()
+ return {add,has,reset,chatId:()=>mode!=='mini'?session?.id:undefined,
+  resumeChat(sessionId){mode='focus';draw();return run('list',{sessionId})},
+  privacyInfo:async()=>policy(await ctx.api({op:'chat',action:'privacy'}))}
+}

@@ -1,0 +1,93 @@
+/* 只在登录并完成初始化的测试侧栏启用。共用原底栏的明暗色和三种尺寸样式。 */
+body[data-live][data-ready] { --space: var(--chat-space, 104px) }
+#dock[data-chat78] .dk-mini { height:auto; min-height:36px }
+#dock[data-chat78] .dk-mini textarea { min-width:0; flex:1; background:transparent; padding:6px 2px }
+#dock[data-chat78] .dk-mini [data-chat=quick] { width:auto; font-size:12px; color:var(--accent) }
+#dock[data-chat78][data-mode=quick] { max-height: min(46dvh,420px) }
+#dock[data-chat78][data-mode=quick] .dk-brief { display:block; margin:0 0 6px auto }
+#dock[data-chat78][data-mode=quick] .dk-composer { margin-top:4px; padding:4px }
+#dock[data-chat78][data-mode=quick] .dk-turn { margin:4px 0 }
+#dock[data-chat78][data-mode=quick] .dk-head { margin-bottom:4px }
+#dock[data-chat78] .dk-composer small[role=status] { font-size:12px; line-height:16px }
+body[data-live][data-ready] #dock[data-chat78] { display: flex }
+#dock[data-chat78] :is([data-chat=open], [data-chat=remove]) { min-width: 0; gap: 8px; color: var(--accent) }
+#dock[data-chat78] [data-chat=open] { min-height: 36px; padding-inline: 8px; font-weight: 600 }
+#dock[data-chat78] [data-chat=open] span { margin-left: auto; font-weight: 400; color: var(--muted) }
+#dock[data-chat78] :is(button span, select) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#dock[data-chat78] select { min-width: 0; flex: 1; padding: 4px; border-radius: 8px }
+#dock[data-chat78] .dk-head { margin-bottom: 8px }
+#dock[data-chat78] .ch-session { flex:none; gap:8px; margin-bottom:8px; padding-left:4px; color:var(--muted) }
+#dock[data-chat78] .ch-session select:focus-visible { outline:2px solid var(--accent) }
+#dock[data-chat78] [data-chat=deleteSession] { margin-left:auto; padding-inline:8px }
+#dock[data-chat78] [data-chat=steer] { color:var(--accent); font-weight:600; background:var(--soft) }
+#dock[data-chat78] .dk-composer [data-chat=steer] { padding:8px 12px; border-radius:8px }
+#dock[data-chat78] [data-chat=steer]:hover { background:var(--accent); color:var(--paper) }
+#dock[data-chat78] strong { color: var(--accent); font-weight: 600 }
+#dock[data-chat78] .dk-brief { padding: 8px 12px }
+#dock[data-chat78] .dk-brief p { margin: 4px 0 }
+#dock[data-chat78] .dk-turn { margin-block: 12px 24px }
+#dock[data-chat78] .dk-turn .dk-line { flex-wrap: wrap }
+#dock[data-chat78] .dk-turn button { padding-inline: 8px; background: var(--paper) }
+#dock[data-chat78] .dk-turn button:hover { background: var(--soft) }
+#dock[data-chat78] :is(.dk-log,.dk-turn,.ch-md) { min-width:0; overflow-wrap:anywhere }
+#dock[data-chat78] .ch-md > * { margin:8px 0 }
+#dock[data-chat78] .ch-md :is(h1,h2,h3,h4,h5,h6) { font-size:16px; line-height:24px; text-wrap:balance }
+#dock[data-chat78] .ch-md h1 { font-size:20px; line-height:28px }
+#dock[data-chat78] .ch-md h2 { font-size:18px; line-height:28px }
+#dock[data-chat78] .ch-md strong { color:inherit; font-weight:700 }
+#dock[data-chat78] .ch-md :is(ul,ol) { padding-inline-start:24px }
+#dock[data-chat78] .ch-md li + li { margin-top:4px }
+#dock[data-chat78] .ch-md blockquote { padding:4px 12px; border-inline-start:2px solid var(--accent); color:var(--muted) }
+#dock[data-chat78] .ch-table, #dock[data-chat78] .ch-code pre { max-width:100%; overflow-x:auto; overscroll-behavior-inline:contain; scrollbar-width:thin }
+#dock[data-chat78] .ch-table table { width:100%; border-collapse:collapse; text-align:left }
+#dock[data-chat78] .ch-table :is(th,td) { min-width:6em; padding:4px 8px; border:1px solid var(--line); vertical-align:top }
+#dock[data-chat78] .ch-table th { background:var(--soft) }
+#dock[data-chat78] .ch-code { background:var(--paper); border:1px solid var(--line); border-radius:8px; overflow:hidden }
+#dock[data-chat78] .ch-code > div { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 8px; background:var(--soft) }
+#dock[data-chat78] .ch-code pre { margin:0; padding:12px; white-space:pre; overflow-wrap:normal }
+#dock[data-chat78] .ch-md code { font:12px/16px ui-monospace,monospace }
+#dock[data-chat78] .ch-md :not(pre) > code { padding:2px 4px; background:var(--soft); border-radius:4px }
+#dock[data-chat78] :is(.ch-table,.ch-code pre):focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+#dock[data-chat78] .ch-proposal { margin-top: 12px; padding: 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px }
+#dock[data-chat78] .ch-change { display:flex; align-items:flex-start; gap:8px; margin-block:8px }
+#dock[data-chat78] .ch-change input { flex:none; width:16px; height:16px; margin:4px 0; accent-color:var(--accent) }
+#dock[data-chat78] .ch-change details { flex:1; min-width:0 }
+#dock[data-chat78] .ch-change summary { cursor:pointer; line-height:24px }
+#dock[data-chat78] .ch-change :is(input,summary):focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+#dock[data-chat78] .ch-change input:not(:checked) + details summary { color:var(--muted) }
+#dock[data-chat78] .dk-composer { padding: 8px; flex-shrink: 0 }
+#dock[data-chat78] .dk-composer [role=status]:empty { display: none }
+#dock[data-chat78] .dk-composer [role=status] { color: var(--ink) }
+#dock[data-chat78] textarea { padding: 8px; background: var(--bg); border-radius: 8px; max-height: 24dvh }
+#dock[data-chat78][data-mode=mini] textarea { max-height:min(18dvh,112px) }
+#dock[data-chat78][data-mode=quick] textarea { max-height:min(16dvh,128px) }
+#dock[data-chat78] textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+#dock[data-chat78] [data-chat=remove] { padding-inline: 8px; max-width: 90%; background: var(--soft) }
+#dock[data-chat78] :is([data-chat=send], [data-chat=apply], [data-chat=stop], [data-chat=approve]) {
+ margin-left: auto; background: var(--accent); color: var(--paper);
+ font-weight: 600; font-size: 14px; line-height: 20px; padding: 8px 12px; border-radius: 8px;
+}
+#dock[data-chat78] :is([data-chat=send], [data-chat=apply], [data-chat=stop], [data-chat=approve]):hover { background: var(--ink) }
+#dock[data-chat78] button:disabled { opacity: .55; cursor: default }
+#dock[data-chat78] button:focus-visible { outline: 2px solid currentColor; outline-offset: -4px }
+#dock[data-chat78] .dk-files { gap:4px; padding:0; flex:none; align-items:center }
+#dock[data-chat78] .ch-pics { flex-wrap:wrap; max-height:min(24dvh,160px) }
+#dock[data-chat78] .ch-photo { position:relative; padding:0; background:transparent }
+#dock[data-chat78] .ch-photo button[data-chat=zoom] { padding:0 }
+#dock[data-chat78] .ch-photo img { width:48px; height:48px; border-radius:8px }
+#dock[data-chat78] .ch-photo b, #dock[data-chat78] [data-chat=detach] { position:absolute; background:var(--paper); color:var(--ink); border-radius:8px }
+#dock[data-chat78] .ch-photo b { left:0; bottom:0; padding-inline:4px; pointer-events:none; font-weight:600 }
+#dock[data-chat78] [data-chat=detach] { top:0; right:0; padding:0 }
+#dock[data-chat78] [data-chat=detach]:hover { background:var(--soft); color:var(--accent) }
+#dock[data-chat78] [data-chat=toggleImages] { background:var(--soft); color:var(--accent); padding:8px; font-weight:600 }
+#dock[data-chat78] .dk-file:has(.ch-doc) { border:1px solid var(--line); padding-left:8px }
+#dock[data-chat78] .ch-doc { min-width:0; cursor:help }
+#dock[data-chat78] .ch-doc:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+#dock[data-chat78] .ch-peek { position:fixed; inset:auto; margin:0; pointer-events:none; overflow:hidden; padding:8px; border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); background:var(--paper); color:var(--ink); white-space:pre-line; overflow-wrap:anywhere; font-size:14px; line-height:20px }
+#dock[data-chat78] .ch-peek img { display:block; width:100%; object-fit:contain }
+#dock[data-chat78] .dk-composer .ch-count { min-width:0; flex:1; margin:0; text-align:center }
+#dock[data-chat78] .dk-composer .ch-count:empty { display:none }
+@media (max-height: 520px) {
+ #dock[data-chat78] .dk-composer { max-height: 58dvh; overflow: auto }
+ #dock[data-chat78] .dk-composer > * { flex-shrink: 0 }
+}

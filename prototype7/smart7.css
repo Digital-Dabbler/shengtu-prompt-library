@@ -1,0 +1,40 @@
+/* 与收录页共用导航、图片和操作栏；小词入口退居正文操作之后。 */
+#reverse .sm7 .sm-manual { display:flex; margin:8px auto; font-size:12px; line-height:16px; }
+#reverse .sm7 .sm-auto { display:flex; align-items:center; gap:8px; margin-top:12px; cursor:pointer; }
+#reverse .sm7 input[type=checkbox] { width:16px; height:16px; flex:none; margin:0; accent-color:var(--accent); }
+#reverse .sm7 select, #reverse .sm7 input[name=visualRole] {
+ display:block; width:100%; margin:4px 0 12px; padding:8px; background:var(--paper);
+ border:1px solid var(--line); border-radius:8px;
+}
+#reverse .sm7 .rv-record strong { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+#reverse .sm7 .sm-type { display:grid; place-items:center; flex:none; width:48px; height:48px; border-radius:8px; background:var(--soft); }
+#reverse .sm7 .sm-type svg { width:24px; height:24px; }
+#reverse .sm7 .rv-record .sm-state { margin:0; max-width:8em; white-space:normal; text-align:right; }
+#reverse .sm7 .rv-photo + .rv-field, #reverse .sm7 .rv-photo + h3 { margin-top:12px; }
+#reverse .sm7 details { margin-bottom:12px; }
+#reverse .sm7 summary, #reverse .sm7 .rv-term { cursor:pointer; padding:8px; border-radius:8px; }
+#reverse .sm7 summary { color:var(--accent); font-weight:600; }
+#reverse .sm7 summary:hover, #reverse .sm7 .rv-term:hover { background:var(--soft); }
+#reverse .sm7 .rv-lines { margin:16px 0; }
+#reverse .sm7 small + .rv-actions { margin-top:12px; }
+#reverse .sm7 .ck-more { position:relative; margin:0 0 0 auto }
+#reverse .ck-more summary { list-style:none; font-size:20px; line-height:20px }
+#reverse .ck-more button { position:absolute; right:0; white-space:nowrap; background:var(--paper); box-shadow:var(--shadow); padding:12px }
+#reverse .ck-title { display:flex; gap:12px; align-items:center; margin-bottom:8px }
+#reverse .ck-title h2 { margin:0; overflow-wrap:anywhere; font-size:18px; line-height:28px }
+#reverse .ck-thumb { position:relative; flex:none }
+#reverse .ck-thumb img { display:block; width:48px; height:48px; object-fit:cover; border-radius:8px }
+#reverse .ck-thumb img+img { position:absolute; display:none; z-index:5; top:100%; left:0; width:min(320px,85vw); height:auto; max-height:50vh; object-fit:contain; background:var(--paper); box-shadow:var(--shadow); pointer-events:none }
+#reverse .ck-thumb:is(:hover,:focus) img+img { display:block }
+#reverse .ck-list { margin:8px 0; padding:0; background:var(--paper); border-radius:12px }
+#reverse .ck-list li { display:flex; align-items:center; justify-content:space-between; min-height:40px; padding:0 4px 0 12px; font-size:14px; line-height:20px; border-radius:8px }
+#reverse .ck-list li:is(:hover,:focus-within) { background:var(--soft) }
+#reverse .ck-list button { min-width:32px; min-height:32px; border:none; color:var(--muted); font-size:18px }
+#reverse .ck-list button:hover { color:var(--ink); background:var(--paper) }
+#reverse .ck-name { flex:1; position:relative; padding:8px 0; overflow-wrap:anywhere }
+#reverse .ck-name [role=tooltip] { display:none; pointer-events:none; position:absolute; top:100%; left:0; width:100%; padding:12px; max-height:32vh; overflow:hidden; background:var(--ink); color:var(--paper); border-radius:8px; box-shadow:var(--shadow); z-index:3 }
+#reverse .ck-name:is(:hover,:focus-visible) [role=tooltip] { display:block }
+#reverse .ck-name.ck-up [role=tooltip] { top:auto; bottom:100% }
+#reverse .ck-name small { display:block; color:inherit; margin-top:4px }
+#reverse .ck-list .ck-removed { color:var(--muted) }
+#reverse .ck-list .ck-removed button, #reverse .sm7 .ck-link { font-size:14px; color:var(--accent); border:none }

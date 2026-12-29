@@ -1,0 +1,34 @@
+/* 延续共享菜单的排版；窄侧栏中工具行可换行，不抢占底部发布按钮。 */
+#menu .sh7-tools { display:flex; gap:4px; flex-wrap:wrap; justify-content:space-between }
+#menu .sh7 .sh7-tools button { padding:4px; font-size:12px; line-height:16px }
+#menu .sh7 .sh-tabs button { width:100%; text-wrap:balance }
+#menu .sh7 label { min-width:0; grid-template-columns:minmax(0,1fr); padding:4px 0 }
+#menu .sh7 label span { min-width:0; overflow-wrap:anywhere }
+#menu .sh7 textarea { min-width:0 }
+#menu .sh7 section strong { display:block; margin-top:8px }
+#menu .sh7 summary:focus-visible { outline:2px solid var(--accent) }
+#menu .sh7 .sh-undo { gap:8px; flex-wrap:wrap }
+#menu .sh7 .pr-main:not(:disabled):hover { color:var(--paper); background:color-mix(in srgb,var(--accent) 92%,var(--ink)) }
+#menu .sh7 .sh-post { border-bottom:1px solid var(--line); padding:10px 0 }
+#menu .sh7 .sh-post details { background:none; margin:0; padding:0 }
+#menu .sh7 .sh-post :is(summary,div), #menu .sh7 .sh-find { display:flex; align-items:center; justify-content:space-between; gap:8px }
+#menu .sh7 .sh-post summary span { overflow-wrap:anywhere; font-weight:600 }
+#menu .sh7 .sh-post small, #menu .sh7 .sh-choice small { flex:none }
+#menu .sh7 .sh-status { display:flex; flex-wrap:wrap }
+#menu .sh7 :is(.sh-status,.sh-post) button { padding:4px; font-size:12px }
+#menu .sh7 .sh-status [aria-pressed=true] { background:var(--soft); font-weight:600 }
+#menu .sh7 .sh-find :is(input,select) { border:1px solid var(--line); color:inherit; background:var(--bg); border-radius:8px; padding:8px; height:36px }
+#menu .sh7 .sh-find input { flex:1; min-width:0 }
+#menu .sh7 .sh-choice { align-items:center; border-bottom:1px solid var(--line); cursor:pointer }
+#menu .sh7 .sh-choice span { flex:1 }
+#menu .sh7 [hidden] { display:none }
+#menu h2 .sh-more { margin-left:auto; font-size:20px }
+#menu .sh7 .sh-cats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); background:var(--bg); border-radius:9px; padding:2px; gap:2px }
+#menu .sh7 .sh-cats button { justify-content:center; padding:8px 0; font-size:12px; color:var(--muted); text-align:center; border-radius:7px }
+#menu .sh7 .sh-cats [aria-pressed=true] { color:var(--accent); background:var(--paper); box-shadow:0 1px 4px #0001; font-weight:600 }
+#menu .sh7 .sh-cats :disabled { opacity:.65 }
+#menu .sh7 [data-bulk] { align-items:center; justify-content:space-between }
+#menu .sh7 [data-picked] { width:auto }
+#menu .sh7 section label strong { margin:0 }
+#menu .sh7 .sh-suggest { padding:4px 10px; border-left:2px solid var(--accent); background:var(--paper) }
+#menu .sh7 .sh-undo { position:sticky; top:0; z-index:1 }

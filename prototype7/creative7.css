@@ -1,0 +1,24 @@
+/* 整合演练：仅在需要核对时展开来源、固定内容和冲突。 */
+#dock .dk-turn .dk-line{flex-wrap:wrap}
+#dock .dk-turn details{font-size:12px;line-height:16px;color:var(--muted);margin:4px}
+#dock .dk-turn summary{cursor:pointer;width:fit-content;padding:4px 0}
+#dock .dk-tip{background:var(--soft);border-radius:8px;padding:8px;margin-top:8px}
+#dock .dk-tip button,#dock button[data-action=branch],#dock button[data-action=bundle]{color:var(--accent)}
+#dock .dk-tip button:hover{background:var(--paper)}
+#dock button[data-action=pref]{font-size:12px;line-height:16px}
+#dock .dk-composer>.dk-line:first-child small{margin-left:4px}
+#dock .dk-ideas{display:grid;gap:4px;margin:0 auto;max-width:360px}
+#dock .dk-ideas button[data-action=idea]{justify-content:flex-start;text-align:left;background:transparent;color:var(--ink);font:inherit;padding:4px 8px;text-wrap:pretty}
+#dock .dk-ideas button[data-action=idea]:hover{background:var(--soft);color:var(--accent)}
+dialog:is(.dk-dialog,:has(form [name=avoid])){background:var(--paper);color:var(--ink);width:min(440px,94vw);max-height:90dvh;overscroll-behavior:contain;padding:16px;border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);overflow-wrap:anywhere;font:inherit;scrollbar-width:thin}
+dialog:is(.dk-dialog,:has(form [name=avoid]))::backdrop{background:#071e1c66}
+dialog:is(.dk-dialog,:has(form [name=avoid])) h2{margin:0 0 8px;font-size:18px;line-height:28px;text-wrap:balance}
+dialog:is(.dk-dialog,:has(form [name=avoid])) p{white-space:pre-wrap;text-wrap:pretty}
+dialog:is(.dk-dialog,:has(form [name=avoid])) fieldset{border:0;padding:0;margin:0;min-width:0}
+dialog:is(.dk-dialog,:has(form [name=avoid])) label{display:block;margin:12px 0 4px}
+dialog:is(.dk-dialog,:has(form [name=avoid])) :is(textarea,input){display:block;margin:4px 0;width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);resize:vertical}
+dialog:is(.dk-dialog,:has(form [name=avoid])) .row{display:flex;gap:4px;flex-wrap:wrap;margin-top:12px}
+dialog:is(.dk-dialog,:has(form [name=avoid])) button{padding:8px 12px}
+dialog:is(.dk-dialog,:has(form [name=avoid])) .row>button:first-child{background:var(--accent);color:var(--paper);font-weight:600}
+dialog:is(.dk-dialog,:has(form [name=avoid])) button:disabled{opacity:.55}
+dialog:is(.dk-dialog,:has(form [name=avoid])) small{font-size:12px;line-height:16px;color:var(--muted)}

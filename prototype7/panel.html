@@ -1,0 +1,15 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>小库 · 7A 模拟侧栏</title>
+<link rel="stylesheet" href="panel.css"><link rel="stylesheet" href="dock.css"><link rel="stylesheet" href="reverse.css">
+<link rel="stylesheet" href="share.css">
+<body><main id="work">
+<header id="head"><button id="lib"></button><nav><button id="browse" aria-pressed="true">词库</button><button id="infer" aria-pressed="false">收录</button></nav><button id="account" aria-label="账号与设置"></button></header>
+<section id="library"><div id="tools">
+<label id="search"><input id="q" type="search" placeholder="搜索小词、方案、提示词" aria-label="搜索词库"></label>
+<div id="tabs"></div>
+<div id="filters"><select id="category" aria-label="小词分类"></select><select id="sort" aria-label="排序"><option value="">默认排序</option><option value="title">按名称</option><option value="img">有图优先</option></select><select id="source" aria-label="素材来源"><option value="">所有来源</option><option>个人</option><option>公共</option></select><button id="stars" aria-pressed="false" aria-label="仅收藏"></button></div></div>
+<div id="scroll"><div id="list"></div></div></section>
+<section id="reverse" hidden></section><section id="detail" hidden></section></main>
+<aside id="dock"></aside><aside id="peek" hidden></aside><dialog id="menu"></dialog><dialog id="zoom"></dialog><output id="toast" role="status" hidden></output>
+<output id="instant7" role="status" hidden></output>
+<section id="auth7" hidden></section>
+<script type="module" src="app.mjs"></script></body></html>

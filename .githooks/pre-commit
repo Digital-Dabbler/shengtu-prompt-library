@@ -1,0 +1,2 @@
+#!/bin/sh
+exec node scripts/guard-e7.mjs

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>生图词库</title>
+  <style>
+    :root{color-scheme:light dark;--paper:#fff;--ink:#20322f;--note:#536967;--line:#bdcdca;--accent:#126754;--hover:#0a5243}
+    @media(prefers-color-scheme:dark){:root{--paper:#181818;--ink:#f3f7f6;--note:#b2c4bf;--line:#536967;--accent:#167863;--hover:#19846c}}
+    *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px/20px Geist,"Microsoft YaHei",sans-serif;height:100dvh;display:flex;flex-direction:column}
+    [hidden]{display:none!important}form{width:min(100%,420px);padding:32px 24px;margin:auto}
+    h1{font-size:24px;line-height:32px;margin:0 0 32px;text-wrap:balance}label{font-weight:600}
+    input,button{font:inherit;color:inherit;border:0;background:none;padding:8px 12px;border-radius:8px}
+    input{display:block;width:100%;border:1px solid var(--line);margin:8px 0;font-size:16px;line-height:24px}
+    input:focus-visible,button:focus-visible{outline:2px solid var(--note);outline-offset:2px}
+    p,output{display:block;text-wrap:pretty;margin:8px 0 24px;color:var(--note)}output{margin:16px 0;min-height:20px}
+    button{font-weight:600;cursor:pointer}button:hover{background:color-mix(in srgb,var(--note) 12%,transparent)}button:active{transform:scale(.98)}button:disabled{cursor:wait;opacity:.65}
+    #submit{width:100%;font-size:16px;line-height:24px;background:var(--accent);color:white}#submit:hover{background:var(--hover)}#cancel{width:100%;margin-top:4px}
+    footer{display:flex;align-items:center;justify-content:space-between;color:var(--note);padding:0 8px 0 12px;font-size:12px;line-height:16px}
+    #edit{font-size:14px;line-height:20px;padding:4px 8px}#host{flex:1;min-height:0}iframe{width:100%;height:100%;border:0;display:block}
+  </style>
+</head>
+<body>
+  <form id="connect">
+    <h1>连接生图词库</h1>
+    <label for="address">服务器地址</label>
+    <input id="address" type="text" placeholder="填写服务器的 IPv4 地址" autocomplete="off" maxlength="64" spellcheck="false" required aria-describedby="hint status">
+    <p id="hint">填写管理员提供的内网地址。本机运行服务器时可填 127.0.0.1。地址会保存在此浏览器中。</p>
+    <p>仅连接可信内网，传输未加密。不要使用其他网站的密码。</p>
+    <button id="submit" disabled>连接词库</button>
+    <button id="cancel" type="button" hidden>返回当前词库</button>
+    <output id="status" role="status"></output>
+  </form>
+  <main id="host" hidden></main>
+  <footer id="bar" hidden><span id="server"></span><button id="edit" type="button">更换服务器</button></footer>
+  <script src="address.js"></script>
+  <script src="panel.js"></script>
+</body>
+</html>

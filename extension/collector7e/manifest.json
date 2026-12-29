@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "生图词库",
+  "version": "0.7.21",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2F0+B2UMUNNY2K9x57HNJ3LRMVAjbaSuC0CyAeWyT+RcxxULUKH1QCQ6Rt3Wl4YpWtfyDH3kr2P1DyG9mVh4cDgZRNteOPowYQP8qbpOH4jtjU4IJ96lO7htcHgBiVDzPeDehqw22ppIqEERkdhX+i8/2IiEzuxaI4r3Qq9G8h3tVIP67lcl9FfurCMkZ49QmM6yVsETZySmKple4EZXa57E9TwLAIkFjXYFDfHafMBsCLUuMwiuQfkBC9j5IqrWa/G3sFm1HgjbdEj03ADf6NgN7q+7kuis8LGThzpnHRXHK1NeLAGwyLNBeXK08vX2Sw5rdTDgBQ/n+CV1v19gtQIDAQAB",
+  "permissions": ["contextMenus", "storage", "sidePanel", "activeTab", "scripting"],
+  "side_panel": {"default_path":"panel.html"},
+  "content_security_policy":{"extension_pages":"script-src 'self'; object-src 'none'; frame-src http://*:47823"},
+  "background": {"service_worker": "worker.js"},
+  "action": {"default_title":"打开生图词库，登录后即可右键收集"}
+}

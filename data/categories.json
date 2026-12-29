@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "note": "分类清单。所有库共用这一份。改这里就能加分类，不用碰代码。tier=画面/界面 决定题材筛选时它归哪边；random=false 的分类不参与「随机」抽词。",
+  "categories": [
+    { "name": "人物外观", "tier": "画面", "random": true },
+    { "name": "服装",     "tier": "画面", "random": true },
+    { "name": "道具",     "tier": "画面", "random": true },
+    { "name": "动作",     "tier": "画面", "random": true },
+    { "name": "情绪",     "tier": "画面", "random": true },
+    { "name": "场景",     "tier": "画面", "random": true },
+    { "name": "构图",     "tier": "画面", "random": true },
+    { "name": "镜头",     "tier": "画面", "random": true },
+    { "name": "光线",     "tier": "画面", "random": true },
+    { "name": "色彩",     "tier": "画面", "random": true },
+    { "name": "材质",     "tier": "画面", "random": true },
+    { "name": "成像",     "tier": "画面", "random": true },
+    { "name": "特效与粒子", "tier": "画面", "random": true },
+    { "name": "UI界面",    "tier": "界面", "random": false },
+    { "name": "字体与文字", "tier": "界面", "random": false },
+    { "name": "装饰纹样",   "tier": "界面", "random": false },
+    { "name": "图标与符号", "tier": "界面", "random": false }
+  ]
+}

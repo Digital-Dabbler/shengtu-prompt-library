@@ -1,0 +1,88 @@
+#dock {
+  position:fixed; z-index:20; inset:auto 12px 12px; isolation:isolate;
+  display:flex; flex-direction:column; min-width:0; box-sizing:border-box;
+  padding:8px; border-radius:20px; border:1px solid color-mix(in srgb,var(--accent) 28%,var(--line));
+  color:var(--ink); background:var(--paper); box-shadow:var(--shadow),0 4px 12px #00382612;
+  overflow-wrap:anywhere; overscroll-behavior:contain;
+  transition:box-shadow .3s cubic-bezier(.22,1,.36,1),border-color .3s cubic-bezier(.22,1,.36,1);
+}
+#dock[hidden],#dock [hidden]{display:none}
+#dock:focus-within{border-color:var(--accent)}
+#dock button{display:inline-flex;flex:none;align-items:center;justify-content:center;gap:4px;min-height:30px;min-width:30px;padding:4px;border-radius:10px;color:var(--muted);font:inherit;cursor:pointer}
+#dock button:hover{background:var(--soft);color:var(--accent)}
+#dock button:active{transform:scale(.98)}
+#dock button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#dock svg{width:18px;height:18px;flex:none}
+#dock :is(.dk-mini,.dk-line,.dk-chip,.dk-items,.dk-version){display:flex;align-items:center;gap:4px;min-width:0}
+#dock .dk-mini{height:36px;gap:4px}
+#dock .dk-mini button{height:36px;width:36px;border-radius:12px}
+#dock button[data-action=quick]{flex:1;justify-content:flex-start;gap:12px;min-width:0}
+#dock button[data-action=quick]:hover{background:transparent}
+#dock [data-action=quick] svg,#dock .dk-welcome svg{color:var(--accent);background:var(--soft);padding:4px;width:30px;height:30px;box-sizing:border-box;border-radius:10px}
+#dock :is(.dk-mini span,.dk-chip span,[data-action=open] span,.dk-head small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#dock .dk-mini b{font-size:12px;line-height:16px;margin-left:auto;flex:none;color:var(--accent)}
+#dock[data-mode=quick]{max-height:clamp(212px,39dvh,52dvh);overflow:auto}
+#dock[data-mode=focus]{inset:12px;box-shadow:0 0 0 100vmax #071e1c59,var(--shadow);overflow:auto}
+#dock .dk-head{flex:none;min-height:30px;padding-left:4px}
+#dock .dk-head>svg,#dock .dk-version{color:var(--accent)}
+#dock .dk-head small{margin-right:auto;margin-left:4px}
+#dock small,#dock .dk-version{font-size:12px;line-height:16px}
+#dock small{color:var(--muted)}
+#dock .dk-composer{display:flex;flex-direction:column;flex:none;border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:4px;margin-top:8px;gap:4px}
+#dock .dk-composer:focus-within{border-color:var(--accent)}
+#dock .dk-tray{background:var(--soft);padding:4px;border-radius:8px;max-height:20dvh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#dock[data-mode=quick] .dk-tray{max-height:clamp(40px,9dvh,80px)}
+#dock .dk-composer .dk-line{flex-wrap:wrap}
+#dock .dk-composer button[data-action=attach]{color:var(--accent)}
+#dock .dk-composer small{margin-left:auto;margin-right:4px}
+#dock .dk-composer button,#dock .dk-turn button{font-size:12px;line-height:16px;padding:4px}
+#dock textarea{box-sizing:border-box;display:block;width:100%;margin:0;padding:4px 8px;resize:none;color:var(--ink);background:transparent;outline:none;border:0;font:inherit;line-height:20px;overscroll-behavior:contain;overflow:auto;scrollbar-width:thin}
+#dock textarea[data-draft]{min-height:28px;max-height:clamp(48px,11dvh,128px)}
+#dock[data-mode=focus] textarea[data-draft]{min-height:48px;max-height:32dvh}
+#dock textarea::placeholder{color:var(--muted)}
+#dock textarea[data-edit]{margin:8px 0;border-radius:8px;background:var(--soft);outline:1px solid var(--accent)}
+#dock [data-action=send],#dock [data-action=stop]{background:var(--accent);color:var(--paper);border-radius:9px;width:30px;height:30px}
+#dock [data-action=send]:hover,#dock [data-action=stop]:hover{filter:brightness(.9)}
+#dock [data-action=stop] svg{fill:currentColor}
+#dock .dk-items{padding:4px;overscroll-behavior:contain;overflow:auto;max-height:80px}
+#dock .dk-chip{font-size:12px;line-height:16px;flex:0 1 auto;max-width:100%;background:var(--paper);color:var(--accent);border-radius:8px;padding-left:8px}
+#dock .dk-chip button{min-width:24px;min-height:24px;padding:4px;color:inherit}
+#dock .dk-chip svg{height:14px;width:14px}
+#dock .dk-chip button:hover{background:var(--paper)}
+#dock .dk-all{flex-wrap:wrap}
+#dock .dk-log{flex:1 1 auto;min-height:60px;overflow:auto;overscroll-behavior:contain;padding:8px;scrollbar-width:thin;background:var(--bg);border-radius:12px}
+#dock .dk-log p{white-space:pre-wrap;line-height:1.6;margin:8px 0}
+#dock .dk-log .dk-brief{border-radius:12px 12px 4px 12px;max-width:84%;width:fit-content;margin:8px 0 16px auto;padding:8px 12px;background:var(--soft)}
+#dock .dk-version{font-weight:600}
+#dock .dk-turn+.dk-turn{margin-top:24px}
+#dock .dk-turn button{padding:4px}
+#dock .dk-line button svg{width:16px;height:16px}
+#dock .dk-welcome{margin:12vh auto 0;text-align:center}
+#dock .dk-welcome strong{font-size:18px;line-height:28px;display:block;margin:8px 0}
+#dock .dk-welcome button{padding:8px 12px;background:var(--soft);color:var(--accent)}
+#dock [data-action=open]{width:100%;text-align:left;align-items:flex-start;flex-direction:column;padding:8px}
+#dock [data-action=open] span{max-width:100%}
+#dock [data-action=open] strong{color:var(--ink)}
+#dock[data-mode=quick] .dk-brief{display:none}
+#dock[data-mode=quick] .dk-log{padding:4px 8px;min-height:48px}
+#dock[data-mode=quick] .dk-version{color:var(--muted)}
+#dock[data-mode=quick] .dk-all{max-height:56px}
+#dock.dk-drag{outline:2px dashed var(--accent)}
+#dock .dk-files{display:flex;overflow:auto;gap:8px;padding:4px;scrollbar-width:thin;overscroll-behavior:contain}
+#dock .dk-file{flex:none;display:flex;align-items:center;gap:4px;border-radius:8px;background:var(--paper);padding:4px;font-size:12px;line-height:16px;max-width:92%}
+#dock .dk-file :is(span,small){display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:144px}
+#dock .dk-file button{min-width:24px;min-height:24px;padding:0}
+#dock .dk-file img{width:32px;height:32px;object-fit:cover;border-radius:4px;cursor:zoom-in}
+#dock .dk-term{display:flex;align-items:start;gap:8px;margin:8px 0;cursor:pointer}
+#dock .dk-term small{display:block}
+#dock .dk-term input{margin:4px 0 0}
+#dock [data-action=terms],#dock [data-action=save]{color:var(--accent)}
+@media(max-width:360px){#dock[data-mode=focus]{inset:6px}#dock .dk-head{gap:2px}#dock .dk-turn button{gap:2px}#dock .dk-composer small[role=status]{font-size:0;line-height:0;margin-right:0}}
+@media(prefers-reduced-motion:no-preference){
+  #dock[data-mode=mini]{animation:dk-rest .24s cubic-bezier(.22,1,.36,1)}
+  #dock[data-mode=quick]{animation:dk-rise .3s cubic-bezier(.22,1,.36,1);transform-origin:bottom}
+  #dock[data-mode=focus]{animation:dk-open .36s cubic-bezier(.22,1,.36,1);transform-origin:bottom}
+  @keyframes dk-rest{from{transform:translateY(-4px);opacity:.75}}
+  @keyframes dk-rise{from{transform:scaleY(.88);opacity:.8}}
+  @keyframes dk-open{from{transform:scale(.97) translateY(16px);opacity:.8}}
+}
