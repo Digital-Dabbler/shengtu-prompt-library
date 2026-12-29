@@ -211,6 +211,7 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
   await ctx.refresh()
  }
  function showJob(job){
+  if(screen!=='result'||current?.id!==job.id)promptOpen=false
   current=job
   if(pending(job))watch(job.id)
   if(job.savedId||collector&&job.undone)edits.delete(job.id)
@@ -219,6 +220,8 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
   }
   render('result')
  }
+ let promptOpen=false
+ const promptText=()=>current.text?.trim()?current.text:current.savedText||''
  function checking(){return collector&&screen==='result'&&current?.savedId&&current.state==='done'&&!current.undone}
  function checkPage(){
   const {id,title,preview,savedId,newTerms=[]}=current
@@ -244,8 +247,12 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
    return `<li${undone?' class="ck-removed"':''}><span tabindex="0" class="ck-name"><span class="ck-word">${esc(t.title)}</span><span role="tooltip">${esc(t.text||'')}${t.visualRole?`<small>${esc(t.visualRole)}</small>`:''}</span></span>${undone?'<small>已撤销</small>':''}<button type="button" data-action="${undone?'restoreTerm':'removeTerm'}" data-id="${esc(t.id)}" aria-label="${label}：${esc(t.title)}" title="${hint}">${arrow}</button></li>`
   }
   const blocks=[...groups].map(([category,items])=>`<section class="ck-section"><h3>${esc(category)}</h3><ul class="ck-list">${items.map(row).join('')}</ul></section>`).join('')
+  const prompt=promptText()
+  const toggle=prompt?`<button type="button" class="ck-link" data-action="togglePrompt" aria-expanded="${promptOpen}" aria-controls="ck-prompt">${promptOpen?'收起提示词':'查看完整提示词'}${icon('down')}</button>`:''
+  const original=current.text&&current.savedText&&current.text!==current.savedText?(current.kind==='image'?'原始反推结果':'原始提交内容'):''
   return `<div class="ck-review"><div class="ck-title">${thumb}<h2>${esc(title||'收录记录')}</h2></div>
-   <div class="ck-overview"><span aria-live="polite">新增 <b>${newTerms.length}</b> 个小词</span>${button('inspect','查看完整提示词 ›','ck-link')}</div></div>
+   <div class="ck-overview"><span aria-live="polite">新增 <b>${newTerms.length}</b> 个小词</span>${toggle}</div>
+   <div id="ck-prompt"${promptOpen?'':' hidden'}>${promptOpen?`${original?`<small>${original}</small>`:''}<p>${esc(prompt)}</p>${button('copyPrompt',icon('copy')+'复制','ck-link')}`:''}</div></div>
    ${blocks||'<p class="rv-note">本次没有新增小词，已收录的提示词可以照常使用。</p>'}`
  }
  function rememberRemoval(job,term,order){
@@ -271,7 +278,7 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
   const termsAdded=current.newTerms||[]
   const additions=termsAdded.length?`<details><summary>本次新增的小词（${termsAdded.length}）</summary>${termsAdded.map(t=>`<div class="rv-bar"><span>${esc(t.title)}</span>${button('removeTerm','移除','',false,t.id)}</div>`).join('')}</details>`:''
   const saved=current.savedId?`<label class="rv-field">已收录的提示词<textarea readonly rows="5">\n${esc(current.savedText??current.text)}</textarea></label>
-   <div class="rv-actions">${button('copy',icon('copy')+'复制')}${button('inspect','查看提示词','rv-primary')}</div>`:''
+    <div class="rv-actions">${button('copy',icon('copy')+'复制')}</div>`:''
   if(!x){
    const running=pending(current),ok=current.state==='done'
    const actions=running?button('cancel','取消任务')+(collector&&fromHistory&&current.group?button('batchGroup','管理进行中的批次','',false,current.group):''):remove+(ok?'':button('retry','重试','rv-primary',!enabled))
@@ -435,9 +442,11 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
    case 'remove':draft={title:draft.title,text:draft.text};return render()
    case 'infer':return run(active=>reverse(active,false))
    case 'copy':return ctx.copy(current.savedId?(current.savedText??current.text):edits.get(current.id).text,target)
-   case 'inspect':{
-    const row=ctx.rows().find(x=>x.id===current.savedId)
-    return row?ctx.inspectItem(row):toast('找不到这条提示词，请刷新后再查看。')
+   case 'copyPrompt':return ctx.copy(promptText(),target)
+   case 'togglePrompt':{
+    const top=root.scrollTop
+    promptOpen=!promptOpen;render();root.scrollTop=top
+    root.querySelector('[data-action="togglePrompt"]')?.focus({preventScroll:true});return
    }
    case 'save':return run(saveResult)
    case 'home':return render('home')

@@ -68,6 +68,21 @@ test('详情无多余菜单，批次只在历史管理中选中同组后显示',
  await click('history');assert.equal(root.scrollTop,75)
 })
 
+test('历史详情原地展开与收起，不跳词库；保留换行、位置，换记录不串正文',async t=>{
+ const {root,click,jobs,calls,messages}=await setup(t)
+ jobs[0].text='原始正文\n<第二行>';jobs[0].savedText='后来改过的正文'
+ jobs[1].text='另一条记录'
+ root.scrollTop=78;await click('resume','a');root.scrollTop=12
+ assert.doesNotMatch(root.innerHTML,/data-action="inspect"|原始正文/)
+ const count=calls.length;await click('togglePrompt')
+ assert.match(root.innerHTML,/收起提示词[\s\S]*原始正文\n&lt;第二行&gt;/)
+ assert.doesNotMatch(root.innerHTML,/后来改过的正文/);assert.equal(root.scrollTop,12)
+ await click('togglePrompt');assert.doesNotMatch(root.innerHTML,/原始正文/);assert.equal(calls.length,count);assert.deepEqual(messages,[])
+ await click('togglePrompt');await click('history');assert.equal(root.scrollTop,78)
+ await click('resume','b');assert.doesNotMatch(root.innerHTML,/原始正文|另一条记录/)
+ await click('togglePrompt');assert.match(root.innerHTML,/另一条记录/)
+})
+
 test('按分类核对，撤销保留词名和位置，恢复或超时后只更新对应行',async t=>{
  t.mock.timers.enable({apis:['setTimeout']})
  const {root,click,jobs,calls}=await setup(t)
