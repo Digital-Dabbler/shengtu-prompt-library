@@ -1,5 +1,5 @@
 import {partition75} from './partition75.mjs'
-import {compressImage} from '../extension/spaces/prompts.mjs'
+import {compressImage} from '../shared/prompts.mjs'
 
 const limit=30
 const groupId=()=>crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('')

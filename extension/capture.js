@@ -1,65 +1,3 @@
-// 独立测试扩展。右键收集时不需要打开面板。
-if (typeof importScripts === 'function') {
-  importScripts('web7d.js');
-  importScripts('image.js');
-}
-const site = 'http://127.0.0.1:57837/';
-const {local, session} = chrome.storage;
-chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true});
-chrome.runtime.onInstalled.addListener(() => chrome.contextMenus.removeAll(() => {
-  chrome.contextMenus.create({id:'text', contexts:['selection'], title:'发送到词库'});
-  chrome.contextMenus.create({id:'image', contexts:['image'], title:'发送到词库'});
-}));
-
-// 一次只处理一次读改写。切换目标与右键点击按到达顺序执行。
-let pending = Promise.resolve();
-function serial(job) {
-  const result = pending.then(job);
-  pending = result.catch(() => {});
-  return result;
-}
-
-async function keyFor(scope) {
-  if (typeof scope !== 'string' || scope.length > 256) throw Error();
-  const pair = JSON.parse(scope);
-  if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(x => typeof x === 'string' && x.trim())) throw Error();
-  const bytes = new TextEncoder().encode(JSON.stringify(pair));
-  return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))));
-}
-
-async function sync({scope, previous, claim, ack}) {
-  const {active} = await session.get('active');
-  const empty = {ok:true, items:[]};
-  if (scope === null) {
-    if (active === await keyFor(previous)) await session.remove('active');
-    return empty;
-  }
-  const key = await keyFor(scope);
-  if (key !== active) {
-    if (claim !== true) return empty;
-    await session.set({active:key});
-  }
-  const queue = (await local.get(key))[key] || [];
-  if (queue.length && Array.isArray(ack) && ack.includes(queue[0].id)) {
-    queue.shift();
-    if (queue.length) await local.set({[key]:queue});
-    else await local.remove(key);
-  }
-  return {ok:true, items:queue.slice(0,1)};
-}
-
-chrome.runtime.onMessage.addListener((message,sender,reply)=>{
-  if(sender.url!==chrome.runtime.getURL('panel.html')||message?.type!=='c74:sync')return false;
-  serial(()=>sync(message)).then(reply,()=>reply({ok:false,items:[]}));
-  return true;
-});
-chrome.runtime.onMessageExternal.addListener((message, sender, reply) => {
-  if (message?.type !== 'c74:sync' || sender.frameId !== 0 || sender.origin !== new URL(site).origin ||
-      sender.url?.split(/[?#]/)[0] !== site) return false;
-  serial(() => sync(message)).then(reply, () => reply({ok:false, items:[]}));
-  return true;
-});
-
 function status(tab, info, ok, title) {
   chrome.action.setBadgeBackgroundColor({color:ok ? '#177955' : '#b82e21'});
   chrome.action.setBadgeText({text:ok ? '✓' : '!'});
@@ -121,9 +59,9 @@ async function imageData(blob) {
   return `data:${blob.type};base64,${btoa(binary)}`;
 }
 
-async function collect(info, tab) {
+async function collect(info, tab, active) {
   const report = (ok,title) => status(tab,info,ok,title);
-  const {active} = await session.get('active');
+
   if (!active) return report(false, '尚未收集，请点击图标并登录词库侧栏');
   const item = {id:crypto.randomUUID(), createdAt:new Date().toISOString(), kind:info.menuItemId};
   try { item.sourceHost = new URL(info.pageUrl).hostname.slice(0,120); } catch { item.sourceHost = ''; }
@@ -143,6 +81,3 @@ async function collect(info, tab) {
   await local.set({[active]:queue});
   return report(true, '已暂存，点击打开侧栏，在收录中查看');
 }
-
-chrome.contextMenus.onClicked.addListener((info,tab) => serial(() => collect(info,tab))
-  .catch(() => status(tab,info,false, '未能暂存，请检查扩展存储空间，先处理已有草稿')));

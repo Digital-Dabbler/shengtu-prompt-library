@@ -24,7 +24,7 @@ function serve(path,res,siteId,bootstrap){
  let file
  if(page&&page!=='index.html')file='../../prototype7/'+page
   else if(/^\/(?:(?:markdown713|model-admin712|attachments79|partition75|sync74|client7|workspace7|live7|plans7)\.mjs|(?:chat78|pics74|collect74|bulk7|smart7|intake7|creative7|sharing7)\.(?:mjs|css))$/.test(path))file='../../prototype7'+path
- else if(/^\/extension\/spaces\/(?:reverse|adjust|samples|prompts|studio|compose|workshop|plan-editor|protect|suggest)\.mjs$/.test(path))file='../..'+path
+ else if(/^\/shared\/(?:reverse|adjust|samples|prompts|studio|compose|workshop|plan-editor|protect|suggest)\.mjs$/.test(path))file='../..'+path
  if(!file)return false
  let text=readFileSync(new URL(file,import.meta.url),'utf8')
   if(page==='panel.html')text=text.replace('7A 模拟侧栏','7C.1 测试侧栏').replace('<body>','<link rel="stylesheet" href="intake7.css"><link rel="stylesheet" href="smart7.css"><link rel="stylesheet" href="bulk7.css"><link rel="stylesheet" href="creative7.css"><link rel="stylesheet" href="sharing7.css"><body data-integrated data-live>')

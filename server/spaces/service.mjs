@@ -11,8 +11,8 @@ import { attach,authorizeImage,publishImages,readImage,readSubmissionImage,planC
 import { planFields } from './plans.mjs';
 import { prepareTerms,termKeys,promptTitle,usedTerms } from './smart-terms.mjs';
 import catalog from '../../data/categories.json' with {type:'json'};
-import { fingerprint } from '../../extension/spaces/adjust.mjs';
-import { samples } from '../../extension/spaces/samples.mjs';
+import { fingerprint } from '../../shared/adjust.mjs';
+import { samples } from '../../shared/samples.mjs';
 
 export const categoryNames=catalog.categories.map(x=>x.name);
 

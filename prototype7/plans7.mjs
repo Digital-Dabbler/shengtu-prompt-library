@@ -1,4 +1,4 @@
-import {openPlan,closePlan} from '../extension/spaces/plan-editor.mjs';
+import {openPlan,closePlan} from '../shared/plan-editor.mjs';
 
 export function fromSelection(items){
   return {text:items.map(m=>m.text).join('\n'),refs:items.filter(x=>x.kind==='term').map(x=>x.id),

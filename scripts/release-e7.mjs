@@ -12,7 +12,7 @@ export function allowed(file){
   /^scripts\/(?:backup-core7|snapshot-core7|backup-e7|worker-e7|launch-e7|supervisor-e7|worker-d75|supervisor-d75|backup-d75|site-d75|c71-backup|compile|library-paths)\.mjs$/.test(file)||
   /^server\/spaces\/(?!demo\.|seed\.|model78\.)[\w-]+\.(mjs|py)$/.test(file)||
   /^server\/pi-sdk\/(?:[\w-]+\.mjs|package(?:-lock)?\.json|skills\/[\w/-]+\.md)$/.test(file)||
-  /^extension\/spaces\/[\w-]+\.mjs$/.test(file)||
+  /^shared\/[\w-]+\.mjs$/.test(file)||
   /^prototype7\/(?:panel\.html|art\/\d+\.svg|(?!lab\.|server\.)[\w-]+\.(?:mjs|css))$/.test(file)
 }
 export function entrypoints(){

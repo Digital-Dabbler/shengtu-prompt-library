@@ -1,7 +1,7 @@
 // 仅供演练：按预设和原文中确实出现的短语分析。不发起远程调用，不把图片写进记录。
 import {createHash,randomUUID} from 'node:crypto';
-import {samples} from '../../extension/spaces/samples.mjs';
-import {mark,fingerprint} from '../../extension/spaces/adjust.mjs';
+import {samples} from '../../shared/samples.mjs';
+import {mark,fingerprint} from '../../shared/adjust.mjs';
 import {apply} from './ledger.mjs';
 
 const digest=value=>createHash('sha256').update(value).digest('hex');

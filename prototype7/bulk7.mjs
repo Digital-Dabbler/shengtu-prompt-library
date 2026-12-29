@@ -1,4 +1,4 @@
-import {compressImage} from '../extension/spaces/prompts.mjs'
+import {compressImage} from '../shared/prompts.mjs'
 
 const limit=30
 const tooLong=texts=>texts.findIndex(t=>t.length>12000)

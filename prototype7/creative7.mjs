@@ -1,7 +1,7 @@
 // 只给整合演练加载。沿用第五轮会话规则；卡片序号映射回含检索、收录等消息的聊天记录。
-import {studio} from '../extension/spaces/studio.mjs';
-import {protectedCompose,editedPlans} from '../extension/spaces/protect.mjs';
-import {suggest} from '../extension/spaces/suggest.mjs';
+import {studio} from '../shared/studio.mjs';
+import {protectedCompose,editedPlans} from '../shared/protect.mjs';
+import {suggest} from '../shared/suggest.mjs';
 
 async function keyOf(tip){
   const buffer=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(tip.key));

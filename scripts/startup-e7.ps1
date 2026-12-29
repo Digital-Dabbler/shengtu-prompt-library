@@ -1,4 +1,4 @@
-param([ValidateSet('enable','disable')][string]$Action)
+﻿param([ValidateSet('enable','disable')][string]$Action)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $entry = Join-Path $root '启动词库服务.bat'

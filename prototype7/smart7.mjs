@@ -1,5 +1,5 @@
 import {mountIntake} from './intake7.mjs'
-import {compressImage,imageSize} from '../extension/spaces/prompts.mjs'
+import {compressImage,imageSize} from '../shared/prompts.mjs'
 
 const empty=()=>({text:'',title:''})
 const pending=job=>job?.state==='queued'||job?.state==='running'

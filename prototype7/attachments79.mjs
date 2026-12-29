@@ -1,5 +1,5 @@
 // 仅处理用户主动选中的附件。原生会话在本页暂存普通文件原件，发送前不解析、不上传。
-import {compressImage} from '../extension/spaces/prompts.mjs'
+import {compressImage} from '../shared/prompts.mjs'
 
 const pictures={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif',bmp:'image/bmp'}
 const types=Object.values(pictures)

@@ -1,13 +1,13 @@
 // 7B 演练：原稿、预设反推草稿与已保存的个人整理记录彼此独立。
-import {samples} from '../extension/spaces/samples.mjs';
-import {propose,applyDraft,rollback,mark} from '../extension/spaces/adjust.mjs';
-import {payload,collectBatches} from '../extension/spaces/reverse.mjs';
-import {compressImage} from '../extension/spaces/prompts.mjs';
+import {samples} from '../shared/samples.mjs';
+import {propose,applyDraft,rollback,mark} from '../shared/adjust.mjs';
+import {payload,collectBatches} from '../shared/reverse.mjs';
+import {compressImage} from '../shared/prompts.mjs';
 
 const identity=({id,version})=>({id,version});
 const available=t=>!['已有','新增'].includes(t.status);
 const pending=t=>available(t)&&t.selected;
-const samplePictures=samples.map(sample=>({sample,img:new URL(`../extension/spaces/${sample.id}.svg`,import.meta.url).href}));
+const samplePictures=samples.map(sample=>({sample,img:new URL(`../shared/${sample.id}.svg`,import.meta.url).href}));
 
 export function reverseDraft(source,title,items){
   const {sample}=source;
