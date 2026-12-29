@@ -101,6 +101,17 @@ body[data-live][data-ready] #dock[data-chat78] { display: flex }
 #dock[data-chat78] .dk-head [data-chat=info] svg { width:16px; height:16px }
 #dock[data-chat78][data-mode=focus] .dk-head { padding-bottom:8px; border-bottom:1px solid var(--line) }
 #dock[data-chat78] .ch-session { margin:4px 0; padding:0; justify-content:space-between }
+#dock[data-chat78] .ch-session .ch-title { min-width:0; flex:1; justify-content:flex-start; font-size:14px; gap:8px }
+#dock[data-chat78] .ch-title svg { opacity:0; width:14px; height:14px }
+#dock[data-chat78] .ch-title:is(:hover,:focus-visible) svg { opacity:1 }
+#dock[data-chat78] .ch-session input { min-width:0; flex:1; padding:4px 8px; border:1px solid var(--accent); border-radius:8px; background:var(--bg); color:var(--ink) }
+#dock[data-chat78] .ch-back { margin-block:4px; color:var(--muted); font-size:14px }
+#dock[data-chat78] .ch-history { overflow:auto; flex:1; min-height:0; scrollbar-width:thin; padding:0 4px 16px }
+#dock[data-chat78] .ch-history h3 { font-size:12px; line-height:16px; color:var(--muted); margin:16px 8px 4px; font-weight:500 }
+#dock[data-chat78] .ch-history button { width:100%; padding:12px 8px; text-align:left; justify-content:space-between; gap:12px; color:var(--ink); line-height:20px }
+#dock[data-chat78] .ch-history button span { min-width:0; white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2 }
+#dock[data-chat78] .ch-history small { flex:none }
+#dock[data-chat78] .ch-history [aria-current=true] { background:var(--soft); color:var(--accent); font-weight:600 }
 #dock[data-chat78] .ch-picker { position:relative; display:flex; gap:8px; align-items:center; min-width:0; max-width:calc(100% - 40px); padding:4px; border-radius:8px; font-size:12px; line-height:20px; color:var(--muted) }
 #dock[data-chat78] .ch-picker span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 #dock[data-chat78] .ch-picker select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; font-size:14px }

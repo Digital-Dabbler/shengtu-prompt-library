@@ -29,9 +29,11 @@ function preview(p){
 export function mountChat(root,ctx){
  const {esc,icon}=ctx,drafts=new Map(),expanded=new WeakSet(),codes=[]
  let parseAccepted=false,paused,ideas,offers=[]
+ let browsing=false,editingTitle=false,canRename=false,readingTop=0
  let session,sessions,enabled,draft,mode,busy,error,timer,serial=0,privacy,accepted
  root.dataset.chat78=''
  function reset(){
+  browsing=editingTitle=canRename=false;readingTop=0
   ideas=openingIdeas();offers=[]
   clearTimeout(timer);serial++;drafts.clear();draft=fresh();session=null;sessions=[];enabled=null
   privacy=accepted=null;paused=null;parseAccepted=false;busy=false;mode='mini';error='';draw()
@@ -40,9 +42,11 @@ export function mountChat(root,ctx){
  // 点击外部临时折叠，显式收起则不记录。恢复本地视图，不发起聊天或重载会话。
  function collapseChat(){
   if(mode==='mini'||root.ownerDocument?.querySelector?.('dialog[open]'))return
+  editingTitle=false
   const log=root.querySelector('.dk-log'),input=root.querySelector('textarea')
   paused={mode,id:session?.id,top:log?.scrollTop,atEnd:log&&log.scrollTop+log.clientHeight>=log.scrollHeight-2,
    outer:root.scrollTop,field:input?.name,start:input?.selectionStart,end:input?.selectionEnd,scroll:input?.scrollTop}
+  if(browsing){paused.top=readingTop;paused.atEnd=false;browsing=false}
   mode='mini';draw()
  }
  function restoreChat(){
@@ -230,6 +234,44 @@ export function mountChat(root,ctx){
  function more(label,content){
   return `<details class="ch-more"><summary aria-label="${label}" title="${label}">${mark('more')}</summary><div>${content}</div></details>`
  }
+ function historyPage(){
+  const groups=new Map(),now=Date.now()
+  for(const [i,item] of sessions.entries()){
+   const date=new Date(item.updatedAt),valid=!!item.updatedAt&&Number.isFinite(+date)
+   const age=valid?Math.max(0,now-date):0
+   const group=valid?(age<7*86400000?'最近':'更早'):'以往对话'
+   const time=!valid?'':age<60000?'刚刚':age<3600000?`${Math.floor(age/60000)} 分钟前`:age<86400000?`${Math.floor(age/3600000)} 小时前`:age<7*86400000?`${Math.floor(age/86400000)} 天前`:date.toLocaleDateString('zh-CN')
+   if(!groups.has(group))groups.set(group,[])
+   const selected=item.id===session?.id
+   groups.get(group).push(`<button data-chat="chooseChat" data-i="${i}" aria-current="${selected}" title="${esc(item.title)}"><span>${esc(item.title)}</span><small>${time|| (selected?'当前':'')}</small></button>`)
+  }
+  return `<div class="dk-line ch-back">${glyph('backChat','返回对话','back')}聊天记录</div><div class="ch-history">${[...groups].map(([heading,rows])=>`<h3>${heading}</h3>${rows.join('')}`).join('')||'<p>还没有聊天记录</p>'}</div>`
+ }
+ function titleBar(locked){
+  const title=esc(session?.title||'新对话')
+  const name=editingTitle?`<input name="chatTitle" autocomplete="off" aria-label="编辑对话标题" value="${esc(draft.pendingTitle??session.title)}">${glyph('saveTitle','保存标题','check')}${glyph('cancelTitle','取消改名','close')}`:
+   `<button data-chat="rename" class="ch-title" title="${canRename?'点击编辑标题':'当前对话'}" ${locked||!canRename||!session?'disabled':''}><span>${title}</span>${canRename&&session?icon('edit'):''}</button>${session&&privacy?.native?more('会话操作',button('deleteSession','删除会话',0,locked)):''}`
+  return `<div class="dk-line ch-session">${glyph('history','聊天记录','history',locked)}${name}</div>`
+ }
+ function redrawTitle(){
+  const top=root.querySelector('.dk-log')?.scrollTop;draw()
+  const log=root.querySelector('.dk-log');if(log&&top!=null)log.scrollTop=top
+  const field=root.querySelector('[name=chatTitle]');field?.focus();field?.select()
+ }
+ async function saveTitle(value){
+  if(!editingTitle||busy)return
+  const title=value.trim()
+  if(!title||[...title].length>80)return ctx.toast('标题需要 1 至 80 个字')
+  editingTitle=false
+  if(title===session.title){delete draft.pendingTitle;return redrawTitle()}
+  const top=root.querySelector('.dk-log')?.scrollTop,id=session.id,original=draft
+  original.pendingTitle=title
+  await run('rename',{sessionId:id,previous:session.title,title})
+  if(session?.id!==id||original!==draft)return
+  if(!error)delete original.pendingTitle
+  else if(mode==='focus'){editingTitle=true;redrawTitle()}
+  const log=root.querySelector('.dk-log');if(log&&id===session?.id&&top!=null)log.scrollTop=top
+ }
  function models(){return privacy?.native===true&&Array.isArray(privacy.models)?privacy.models.filter(id=>typeof id==='string'&&id):[]}
  function modelPicker(locked){
   if(!models().length)return ''
@@ -285,13 +327,14 @@ export function mountChat(root,ctx){
       ${error?`<small role="status">${esc(error)}</small>`:''}`
     return
    }
-  const options=sessions.map(x=>`<option value="${esc(x.id)}"${x.id===session?.id?' selected':''}>${esc(x.title)}</option>`).join('')
   const items=draft.items.map((x,i)=>button('remove',`<span>${esc(x.title)}</span>${icon('close')}`,i,busy)).join('')
   const messages=session?.messages||[]
   const start=full?0:Math.max(0,messages.length-2)
-  root.innerHTML=`<div class="dk-head dk-line">${icon('spark')}<strong>小库</strong>
+  const header=`<div class="dk-head dk-line">${icon('spark')}<strong>小库</strong>
    ${full?`${glyph('info','能力、隐私与费用','info')}${glyph('new','新对话','plus',locked)}${hasMessages()?glyph('quick','切换到快捷对话','contract'):glyph('min','缩回迷你输入框','contract')}`:`<small>${draft.items.length?`已选 ${draft.items.length} 项`:'快捷对话'}</small>${glyph('open','完整展开','expand')}`}</div>
-    ${full?`<div class="dk-line ch-session"><label class="ch-picker" title="${esc(session?.title||'新对话')}">${icon('history')}<span>${esc(session?.title||'新对话')}</span>${icon('down')}<select name="session" aria-label="切换会话" ${locked||!options?'disabled':''}>${options||'<option>新对话</option>'}</select></label>${session&&privacy?.native?more('会话操作',button('deleteSession','删除会话',0,locked)):''}</div>`:''}
+   `
+  if(full&&browsing){root.innerHTML=header+historyPage();return}
+  root.innerHTML=header+`${full?titleBar(locked):''}
     ${messages.length||full?`<div class="dk-log${messages.length?'':' ch-empty'}" role="log" tabindex="0">${messages.slice(start).map((m,i)=>turn(m,start+i)).join('')||welcome()}</div>`:''}
    <div class="dk-composer">
     <small role="status">${esc(error||(busy?'正在处理…':session?.running?'生成中，停止后可切换会话。':session?.error))}${error?button('open','刷新会话'):''}</small>
@@ -353,7 +396,8 @@ export function mountChat(root,ctx){
    if(action==='deleteSession')drafts.delete(session.id)
    else if(session)drafts.set(session.id,draft)
    if(session?.id!==result.session?.id&&session)draft=drafts.get(result.session?.id)||fresh()
-    ;({session,sessions,enabled,privacy}=result)
+     ;({session,sessions,enabled,privacy}=result)
+    canRename=result.canRename===true
    if(!poll)ctx.changed()
    if(action==='approve'||action==='reject')draft.excluded?.delete(args.messageId)
    if(action==='approve'||action==='undoApproved'){
@@ -387,6 +431,7 @@ export function mountChat(root,ctx){
   }
  }
  root.oninput=({target})=>{
+  if(target.name==='chatTitle'){draft.pendingTitle=target.value;return}
   if(target.name==='text'||target.name==='edit')fitInput(target)
   if(target.name==='text'){
    draft[steering()?'steer':'text']=target.value
@@ -396,6 +441,7 @@ export function mountChat(root,ctx){
   if(target.name==='edit'&&draft.edit)draft.edit.text=target.value
  }
  root.onchange=({target})=>{
+  if(editingTitle&&target.name==='model'){target.value=privacy.model;ctx.toast('请先保存标题或按 Esc 取消');return}
   if(target.name==='proposalItem'){
    const m=session?.messages[target.dataset.i],j=Number(target.value)
    if(busy||session?.running||draft.edit||m?.proposal?.action!=='batch'||m.approved||m.approving||m.rejected||!m.proposal.items?.[j])return
@@ -409,7 +455,6 @@ export function mountChat(root,ctx){
    return
   }
   if(target.type==='file')return attach([...target.files])
-  if(target.name==='session'&&!session?.running)return run('list',{sessionId:target.value})
   if(target.name==='model'&&!session?.running&&target.value!==privacy?.model&&models().includes(target.value))return run('switchModel',{...current(),model:target.value})
  }
  root.ondragover=e=>{
@@ -417,6 +462,7 @@ export function mountChat(root,ctx){
  }
  root.ondragleave=()=>root.classList?.remove('dk-drag')
  root.ondrop=root.onpaste=e=>{
+  if(browsing||editingTitle){if(e.dataTransfer)e.preventDefault();return}
   const files=(e.dataTransfer||e.clipboardData)?.files
   root.ondragleave()
   if(!files?.length)return
@@ -424,6 +470,12 @@ export function mountChat(root,ctx){
  }
  root.onkeydown=e=>{
   if(e.isComposing)return
+  if(e.target.name==='chatTitle'){
+   if(e.key==='Enter'){e.preventDefault();return saveTitle(e.target.value)}
+   if(e.key==='Escape'){e.preventDefault();return act({chat:'cancelTitle'})}
+   return
+  }
+  if(browsing&&e.key==='Escape'){e.preventDefault();return act({chat:'backChat'})}
   if(e.key==='Escape'){
    e.preventDefault();const menu=root.querySelector('.ch-more[open]')
    if(menu){menu.open=false;menu.querySelector('summary').focus();return}
@@ -440,6 +492,22 @@ export function mountChat(root,ctx){
  function act(data,target){
   if(!data)return
   const {chat,i}=data
+  if(chat==='saveTitle')return saveTitle(root.querySelector('[name=chatTitle]').value)
+  if(chat==='cancelTitle'){editingTitle=false;delete draft.pendingTitle;redrawTitle();return}
+  if(chat==='rename'&&canRename&&session&&!busy&&!session.running){editingTitle=true;redrawTitle();return}
+  if(editingTitle){ctx.toast('请先保存标题或按 Esc 取消');return}
+  if(chat==='history'&&!busy&&!session?.running){
+   readingTop=root.querySelector('.dk-log')?.scrollTop??0;browsing=true;draw()
+   root.querySelector('[data-chat=backChat]')?.focus();return
+  }
+  if(chat==='backChat'||chat==='chooseChat'){
+   const next=chat==='chooseChat'?sessions[i]:null
+   browsing=false
+   if(next&&next.id!==session?.id)return run('list',{sessionId:next.id})
+   draw();const log=root.querySelector('.dk-log');if(log)log.scrollTop=readingTop
+   root.querySelector('[data-chat=history]')?.focus();return
+  }
+  if(['new','quick','min','open'].includes(chat))browsing=false
   if(paused&&['send','steer'].includes(chat))restoreChat()
   if(chat==='min'||chat==='quick'||chat==='open'||chat==='draft'){
    paused=null

@@ -3,6 +3,11 @@ import assert from 'node:assert/strict'
 import {mountChat} from '../prototype7/chat78.mjs'
 import {icon} from '../prototype7/icons.mjs'
 import {escapeHTML as esc} from '../prototype7/model.mjs'
+import {createPiChat} from '../server/spaces/chat711.mjs'
+import {openStorage} from '../server/spaces/storage.mjs'
+import {mkdtempSync,rmSync} from 'node:fs'
+import {join} from 'node:path'
+import {tmpdir} from 'node:os'
 
 const reply={id:'answer',role:'assistant',text:'一条演练回复'}
 function mount(messages=[]){
@@ -14,7 +19,7 @@ function mount(messages=[]){
  const ctx={icon,esc,toast(){},epoch:()=>0,changed(){},copy:(...args)=>copies.push(args),confirm:async()=>true,
   api:async req=>{requests.push(req);if(req.action==='new')messages=[]
    if(req.action==='send')messages=[{id:'sent',role:'user',text:req.text}]
-   const session={id:'s',title:'测试',messages};return {session,sessions:[session],enabled:true}}}
+  const session={id:'s',title:'测试',messages};return {session,sessions:[session],enabled:true,canRename:true}}}
  const dock=mountChat(root,ctx)
  function click(chat,i='0'){
   const button=chat?{dataset:{chat,i}}:null
@@ -40,9 +45,45 @@ test('工具栏使用图标，会话与模型分开，消息操作保留索引�
  ui.ctx.api=async()=>({session:{id:'s',title:'对话',messages:[{role:'user',id:'q',text:'问题'},reply]},sessions:[{id:'s',title:'对话'}],privacy:{native:true,model,models:[model]},enabled:true})
  await ui.click('open');const html=ui.root.innerHTML
  assert.doesNotMatch(html,/data-chat="idea"/);assert.match(html,/data-chat="new"[^>]*aria-label="新对话"/)
- assert.match(html,/name="session"[\s\S]*dk-composer[\s\S]*name="model"/);assert.match(html,/qwen4-max/i)
+ assert.match(html,/data-chat="history"[\s\S]*dk-composer[\s\S]*name="model"/);assert.match(html,/qwen4-max/i)
  for(const a of ['copy','edit','retry','branch'])assert.match(html,new RegExp(`data-chat="${a}"[^>]*data-i="1"`))
  await ui.click('branch','1');assert.match(ui.root.innerHTML,/接第 2 条继续/)
+})
+test('面板内浏览与返回保留输入和阅读位置，标题可编辑且不会触发发送',async()=>{
+ const ui=mount([reply]);await ui.click('open');ui.text('草稿');ui.log.scrollTop=42
+ await ui.click('history');assert.match(ui.root.innerHTML,/聊天记录[\s\S]*以往对话[\s\S]*测试/);assert.doesNotMatch(ui.root.innerHTML,/dk-composer/)
+ await ui.click('backChat');assert.equal(ui.log.scrollTop,42);assert.match(ui.root.innerHTML,/草稿/)
+ await ui.click('rename');assert.match(ui.root.innerHTML,/name="chatTitle"/)
+ const key=k=>ui.root.onkeydown({target:{name:'chatTitle',value:'  画面方向  '},key:k,preventDefault(){}})
+ await key('Escape');assert.doesNotMatch(ui.root.innerHTML,/name="chatTitle"/);assert.equal(ui.root.dataset.mode,'focus')
+ await ui.click('rename');await key('Enter');assert.equal(ui.requests.at(-1).action,'rename');assert.equal(ui.requests.at(-1).title,'画面方向');assert.match(ui.root.innerHTML,/草稿/)
+})
+test('新会话改名持久化，拒绝错账号、过时及无效改名，首条消息不覆盖自定义标题',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'swc-spaces-'));t.after(()=>rmSync(dir,{recursive:true,force:true}))
+ const a=crypto.randomUUID(),b=crypto.randomUUID(),store=openStorage(dir)
+ const chat=createPiChat({models:['mock'],provider:'offline',open:async()=>({model:{}}),buildTools:()=>[],run:async()=>({entries:[{id:'one',parentId:null}],leaf:'one',text:'已生成'})})
+ const call=(action,fields={},user=a)=>chat.dispatch(store,user,{pick:()=>[]},{action,...fields})
+ const {session,canRename}=call('new');assert.ok(canRename)
+ const change={sessionId:session.id,previous:session.title,title:'稿件甲'}
+ assert.throws(()=>call('rename',change,b));for(const title of [' ','x'.repeat(81),'a\nb'])assert.throws(()=>call('rename',{...change,title}))
+ assert.equal(call('rename',change).session.title,'稿件甲');assert.throws(()=>call('rename',{...change,title:'旧窗口'}))
+ const sent=call('send',{sessionId:session.id,text:'第一条消息',notice:'["offline","mock",2]'})
+ assert.equal(sent.session.title,'稿件甲');assert.ok(sent.sessions[0].updatedAt>0)
+ await new Promise(r=>setImmediate(r));const reopened=createPiChat({models:[]}).dispatch(openStorage(dir),a,{},{action:'list'})
+ assert.equal(reopened.session.title,'稿件甲');assert.equal(reopened.session.messages.length,2)
+})
+test('在历史列表点击外部再回输入框，仍恢复对话而非留在历史页',async()=>{
+ const ui=mount([reply]);await ui.click('open');ui.text('未发内容');ui.log.scrollTop=31
+ await ui.click('history');ui.outside();await ui.click()
+ assert.match(ui.root.innerHTML,/未发内容/);assert.equal(ui.log.scrollTop,31)
+})
+test('改名失败保留输入；历史页拖入文件不触发浏览器导航',async()=>{
+ const ui=mount([reply]);await ui.click('open');await ui.click('rename')
+ ui.ctx.api=async()=>{throw Error('标题已经变化')}
+ await ui.root.onkeydown({target:{name:'chatTitle',value:'我的新标题'},key:'Enter',preventDefault(){}})
+ assert.match(ui.root.innerHTML,/value="我的新标题"/);assert.match(ui.root.innerHTML,/标题已经变化/)
+ await ui.click('cancelTitle');await ui.click('history');let prevented=false
+ ui.root.ondrop({dataTransfer:{files:[{}]},preventDefault(){prevented=true}});assert.ok(prevented)
 })
 test('第一次使用也可切换模型，先建空会话且保留草稿，不发送',async()=>{
  const ui=mount(),actions=[]

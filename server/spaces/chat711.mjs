@@ -147,7 +147,7 @@ export function createPiChat(config){
   if(action==='privacy')return {enabled,privacy:privacy()}
   if(sessionId!=null||!['list','new','send'].includes(action))check(sessionId&&s,'找不到这段会话')
   if(action==='new'||(action==='send'&&sessionId==null)){
-   s={id:randomUUID(),title:'新会话',model:modelId(),messages:[],entries:[],workspace:{}}
+   s={id:randomUUID(),title:'新会话',updatedAt:Date.now(),model:modelId(),messages:[],entries:[],workspace:{}}
    sessions.unshift(s)
   }
   const target=s?.messages.find(m=>m.id===messageId)
@@ -192,6 +192,11 @@ export function createPiChat(config){
     let user,deleted
     if(action==='deleteSession'){
      deleted=s;sessions.splice(sessions.indexOf(s),1);s=sessions[0]
+    }else if(action==='rename'){
+     check(body.previous===s.title,'标题已经变化，请重新打开会话再修改')
+     const title=typeof body.title==='string'?body.title.trim():''
+     check(title&&[...title].length<=80&&!/[\u0000-\u001f\u007f]/.test(title),'请输入 1 至 80 个字的单行标题')
+     s.title=title;s.customTitle=true
     }else if(action==='switchModel'){
      check(models.includes(body.model),'该模型未授权');s.model=body.model
     }else if(action==='edit'){
@@ -203,12 +208,12 @@ export function createPiChat(config){
      check(Array.isArray(ids)&&ids.length<=10&&ids.every(uuid))
      user={id:randomUUID(),role:'user',text:text(body.text),parentId,materials:materials.pick(ids),images:photos(images)}
      user.imageFiles=imageOriginals(body.imageFiles,images)
-     if(!s.messages.length)s.title=[...user.text.trim()].slice(0,32).join('')
+     if(!s.messages.length&&!s.customTitle)s.title=[...user.text.trim().replace(/\s+/g,' ')].slice(0,32).join('')
      s.messages.push(user)
     }else if(action==='retry'){
      check(target,'找不到要重试的消息');user=target.role==='user'?target:s.messages.find(m=>m.id===target.parentId)
     }else check(action==='new','不支持该操作')
-    if(user){delete s.error;sessions.unshift(...sessions.splice(sessions.indexOf(s),1))}
+    if(user){s.updatedAt=Date.now();delete s.error;sessions.unshift(...sessions.splice(sessions.indexOf(s),1))}
     const imported=new Map()
     try{
      if(action==='send'){
@@ -238,7 +243,10 @@ export function createPiChat(config){
     }
    }
   }
-  return {enabled,privacy:privacy(),...approvedBatch&&{approvedBatch},session:view(s,active()?.id===s?.id),sessions:sessions.map(({id,title})=>({id,title}))}
+  return {enabled,privacy:privacy(),canRename:true,...approvedBatch&&{approvedBatch},session:view(s,active()?.id===s?.id),sessions:sessions.map(({id,title,updatedAt,entries})=>{
+   const stamp=updatedAt||Date.parse(entries?.at(-1)?.timestamp)
+   return {id,title,...Number.isFinite(stamp)&&stamp>0&&{updatedAt:stamp}}
+  })}
  }
  return {dispatch,busy:()=>jobs.size>0,close(){for(const job of jobs)cancel(job)}}
 }
