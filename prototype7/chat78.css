@@ -2,7 +2,10 @@
 body[data-live][data-ready] { --space: var(--chat-space, 104px) }
 #dock[data-chat78] .dk-mini { height:auto; min-height:36px }
 #dock[data-chat78] .dk-mini textarea { min-width:0; flex:1; background:transparent; padding:6px 2px }
-#dock[data-chat78] .dk-mini [data-chat=quick] { width:auto; font-size:12px; color:var(--accent) }
+#dock[data-chat78] .dk-mini [data-chat=draft] { width:auto; font-size:12px; color:var(--accent) }
+/* 完整对话外围留白可点击，避免点击穿透到被遮住的词库条目。 */
+body:has(#dock[data-chat78][data-mode=focus])::before { content:''; position:fixed; inset:0; z-index:19 }
+#dock[data-chat78] .dk-head :is([data-chat=min],[data-chat=quick],[data-chat=open]) { width:36px; min-height:36px; padding:8px; color:var(--accent) }
 #dock[data-chat78][data-mode=quick] { max-height: min(46dvh,420px) }
 #dock[data-chat78][data-mode=quick] .dk-brief { display:block; margin:0 0 6px auto }
 #dock[data-chat78][data-mode=quick] .dk-composer { margin-top:4px; padding:4px }

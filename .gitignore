@@ -151,6 +151,8 @@
 !/tests/e7-site.test.mjs
 !/tests/e7-supervisor.test.mjs
 !/tests/project.test.mjs
+!/tests/chat8a.test.mjs
+!/tests/copy8a.test.mjs
 !/取消开机自动启动.bat
 !/启动词库服务.bat
 !/设置开机自动启动.bat

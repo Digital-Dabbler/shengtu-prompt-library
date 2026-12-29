@@ -1,4 +1,4 @@
-import {library,results,position,peekTitle,peekLayout,escapeHTML as esc,collect,fresh,lookup} from './model.mjs'
+import {library,results,position,previewText,categorySlots,peekLayout,escapeHTML as esc,collect,fresh,lookup,copyText,copied} from './model.mjs'
 import {createSharing} from './share.mjs'
 import {icon} from './icons.mjs'
 import {mountDock} from './dock.mjs'
@@ -29,10 +29,16 @@ function theme(value){
 function toggle(){theme(document.documentElement.dataset.theme==='dark'?'light':'dark')}
 window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===parent&&e.data==='theme')toggle()})
 theme('light')
-async function copy(text){
+async function copy(text,button=document.activeElement?.closest?.('button')){
  const space=state
- try{await navigator.clipboard.writeText(text);if(state===space)toast('已复制')}
- catch{if(state===space)showMenu('请手动复制',`<p>${esc(text)}</p><small>浏览器未允许剪贴板写入，请选中文字复制。</small>`)}
+ const ok=await copyText(text)
+ if(state!==space)return
+ if(ok)return button?.isConnected?copied(button):toast('已复制')
+ const dialog=document.createElement('dialog')
+ dialog.className='pr-manual-copy'
+ dialog.innerHTML='<form method="dialog"><label>正文已选中，请按 Ctrl+C 复制<textarea readonly rows="6"></textarea></label><button>关闭</button></form>'
+ document.body.append(dialog);dialog.onclose=()=>dialog.remove()
+ const field=dialog.querySelector('textarea');field.value=text;dialog.showModal();field.select()
 }
 function save(kind,title,text,img){
  if(integrated)return remote.save(kind,title,text,img)
@@ -124,11 +130,35 @@ function entry(x){
   if(x.kind===1)return `<div class="pr-card">${badge}${image||`<button ${attrs} class="pr-cover">${esc(x.text.slice(0,42))}</button>`}${star(x)}<div class="pr-row pr-caption">${title}${add(x)}</div></div>`
   return `<div class="pr-row pr-prompt">${badge}${image}<div class="pr-text"><button ${attrs} class="pr-name">${esc(x.title)}<span class="pr-summary">${esc(x.text.slice(0,140))}</span></button><div class="pr-actions">${star(x)}<button data-action7="copy" data-id="${x.id}">${icon('copy')}复制</button>${add(x)}</div></div></div>`
 }
+let expanded=false,categoryKey=''
+const categories=$('categories'),category=$('category')
+category.hidden=true
+function layoutCategories(){
+ const width=categories.clientWidth
+ if(!width||categories.hidden)return
+ const labels=Array.from(category.options,o=>o.value||'全部')
+ const key=JSON.stringify([width,labels,category.value,expanded])
+ if(categoryKey===key)return
+ categoryKey=key
+ const active=document.activeElement,focus=categories.contains(active)?active.dataset.cat:null
+ categories.innerHTML=labels.map((label,i)=>`<button data-cat="${i}" aria-pressed="${category.selectedIndex===i}">${esc(label)}</button>`).join('')+`<button data-cat="more" aria-expanded="${expanded}">${expanded?'收起 ⌃':'更多 ⌄'}</button>`
+ const buttons=[...categories.children],more=buttons.pop()
+ const slots=categorySlots(buttons.map(b=>b.offsetWidth),width,more.offsetWidth,category.selectedIndex)
+ more.hidden=slots.length===buttons.length
+ buttons.forEach((b,i)=>b.hidden=!expanded&&!slots.includes(i))
+ if(focus!=null)categories.querySelector(`[data-cat="${focus}"]`)?.focus({preventScroll:true})
+}
+categories.onclick=e=>{
+ const id=e.target.closest('[data-cat]')?.dataset.cat
+ if(id==='more'){expanded=!expanded;categories.scrollTop=0;layoutCategories()}
+ else if(id!==undefined){category.selectedIndex=Number(id);category.onchange()}
+}
+new ResizeObserver(layoutCategories).observe(categories)
 function render(){
  hidePeek()
  const groups=results(state.rows,{q:$('q').value,stars:$('stars').ariaPressed==='true',category:$('category').value,source:$('source').value})
  $('tabs').innerHTML=groups.map((g,i)=>`<button data-tab="${i}" aria-pressed="${i===kind}">${names[i]} <small>${g.length}</small></button>`).join('')
- $('category').hidden=kind!==0;$('sort').hidden=!kind;$('sort').value=sorts[kind]
+ categories.hidden=kind!==0;layoutCategories();$('sort').hidden=!kind;$('sort').value=sorts[kind]
   const shown=groups[kind]
   visible=shown
   $('account').classList.toggle('pending',sharing.canReview()&&sharing.pending()>0)
@@ -188,7 +218,7 @@ $('work').addEventListener('click',e=>{
   if(op==='remove')return showMenu('移除个人原件？',`<p>${esc(x.title)}</p><p>只移除个人版本。已提交的副本和公共版本不受影响。</p>`+choice('delete','确认移除')+choice('close','取消'))
  if(op==='zoom')return zoom(x.img)
  if(op==='add')return ctx.add({...x})
- if(op==='copy')return copy(x.text+(x.avoid?'\n避免：'+x.avoid:''))
+  if(op==='copy')return copy(x.text+(x.avoid?'\n避免：'+x.avoid:''),b)
   if(op==='star'){
    if(remote)return ctx.api({op:'mark',id:x.id,star:!x.star}).then(ctx.refresh).catch(remote.report)
   x.star=!x.star;render();if(current)inspectItem(x);toast(x.star?'已收藏':'已取消收藏')
@@ -232,14 +262,12 @@ function preview(e){
    peek.innerHTML=`<img src="${esc(x.img)}" alt="${esc(x.title)}">`
    peek.firstChild.style.height=Math.min(216,p.height-26)+'px'
   }else{
-   const title=peekTitle(x)
-   const body=[x.text,x.note,x.avoid&&'避免：'+x.avoid].filter(Boolean).join('\n')
-   peek.innerHTML=`<p>${title?`<strong>${esc(title)}</strong> `:''}${esc(body)}</p>`
-   const summary=peek.firstChild
-   const {lines,more}=peekLayout(p.height,summary.scrollHeight)
+   peek.innerHTML=previewText(x)
+   const summary=peek.querySelector('p'),available=p.height-(x.kind===0?24:0)
+   const {lines,more}=peekLayout(available,summary.scrollHeight)
    if(more){
     summary.style.webkitLineClamp=String(lines)
-    peek.insertAdjacentHTML('beforeend','<small>点击查看完整内容</small>')
+    if(available>=70)peek.insertAdjacentHTML('beforeend','<small>点击查看完整内容</small>')
    }
   }
   if(p.top<a.top)peek.style.top=a.top-peek.offsetHeight-6+'px'

@@ -28,13 +28,40 @@ function preview(p){
 
 export function mountChat(root,ctx){
  const {esc,icon}=ctx,drafts=new Map(),expanded=new WeakSet(),codes=[]
- let parseAccepted=false
+ let parseAccepted=false,paused
  let session,sessions,enabled,draft,mode,busy,error,timer,serial=0,privacy,accepted
  root.dataset.chat78=''
  function reset(){
   clearTimeout(timer);serial++;drafts.clear();draft=fresh();session=null;sessions=[];enabled=null
-  privacy=accepted=null;parseAccepted=false;busy=false;mode='mini';error='';draw()
+  privacy=accepted=null;paused=null;parseAccepted=false;busy=false;mode='mini';error='';draw()
  }
+ const hasMessages=()=>!!session?.messages?.length
+ // 点击外部临时折叠，显式收起则不记录。恢复本地视图，不发起聊天或重载会话。
+ function collapseChat(){
+  if(mode==='mini'||root.ownerDocument?.querySelector?.('dialog[open]'))return
+  const log=root.querySelector('.dk-log'),input=root.querySelector('textarea')
+  paused={mode,id:session?.id,top:log?.scrollTop,atEnd:log&&log.scrollTop+log.clientHeight>=log.scrollHeight-2,
+   outer:root.scrollTop,field:input?.name,start:input?.selectionStart,end:input?.selectionEnd,scroll:input?.scrollTop}
+  mode='mini';draw()
+ }
+ function restoreChat(){
+  const saved=paused
+  if(!saved)return
+  paused=null;mode=saved.mode==='quick'&&!hasMessages()?'focus':saved.mode
+  draw()
+  const log=root.querySelector('.dk-log'),input=root.querySelector('textarea')
+  if(saved.id===session?.id){
+   if(log&&!saved.atEnd&&saved.top!=null)log.scrollTop=saved.top
+   root.scrollTop=saved.outer
+   if(input&&input.name===saved.field&&saved.start!=null){
+    input.setSelectionRange(saved.start,saved.end);input.scrollTop=saved.scroll
+   }
+  }
+  input?.focus({preventScroll:true})
+ }
+ root.ownerDocument?.addEventListener?.('click',event=>{
+  if(!root.contains(event.target)&&!event.target.closest?.('dialog'))collapseChat()
+ },true)
  function has(id){return draft.items.some(x=>x.id===id)}
  function filesReady(){
   if(!draft.files.some(f=>!!(f.data||f.book)!==(privacy?.native===true)))return true
@@ -44,7 +71,7 @@ export function mountChat(root,ctx){
   if(!id||has(id))return false
   if(busy||steering()){ctx.toast('小库正在处理，请稍后再添加。');return false}
   if(draft.items.length>=10){ctx.toast('一次最多引用 10 项素材。');return false}
-  draft.items.push({id,title});if(mode==='mini')mode='quick'
+  draft.items.push({id,title})
   draw();ctx.changed();return true
  }
  function button(action,label,i=0,disabled=false){
@@ -158,7 +185,6 @@ export function mountChat(root,ctx){
    const next=await readAttachments(files,draft,{active,api:ctx.api,privacy,confirmParse:()=>confirmParse(active)})
    if(!next||!active())return
    Object.assign(draft,next)
-   if(mode==='mini')mode='quick'
   }catch(e){if(active()&&!e.stale)ctx.toast('本次未添加：'+e.message)}
   finally{if(active()){busy=false;draw()}}
  }
@@ -194,7 +220,8 @@ export function mountChat(root,ctx){
     <div class="dk-line">${button('attach',icon('plus')+'附件',0,locked)}<small class="ch-count">${context()}</small>${session?.running?button('stop','停止',0,busy):button('send','发送',0,busy)}</div>`
   }
  function glyph(action,label,name,disabled=false){
-  return `<button data-chat="${action}" aria-label="${label}" title="${label}" ${disabled?'disabled':''}>${icon(name)}</button>`
+  const svg=name==='contract'?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 4l-7 7m0-6v6h6M4 20l7-7m-6 0h6v6"/></svg>':icon(name)
+  return `<button data-chat="${action}" aria-label="${label}" title="${label}" ${disabled?'disabled':''}>${svg}</button>`
  }
  function models(){return privacy?.native===true&&Array.isArray(privacy.models)?privacy.models.filter(id=>typeof id==='string'&&id):[]}
  function sessionTools(locked){
@@ -229,14 +256,14 @@ export function mountChat(root,ctx){
    if(work)work.inert=full
     if(mode==='mini'){
      if(steering()){
-      root.innerHTML=`<div class="dk-mini">${steerInput()}${glyph('quick','快捷对话','spark')}${glyph('steer','追加要求','up',busy)}${glyph('stop','停止生成','stop',busy)}${glyph('open','展开小库','expand')}</div>${error?`<small role="status">${esc(error)}</small>`:''}`
+      root.innerHTML=`<div class="dk-mini">${steerInput()}${glyph('steer','追加要求','up',busy)}${glyph('stop','停止生成','stop',busy)}${glyph('open','展开小库','expand')}</div>${error?`<small role="status">${esc(error)}</small>`:''}`
       return
      }
     const count=draft.items.length+draft.images.length+draft.files.length
     root.innerHTML=`<div class="dk-mini">
      ${glyph('attach','添加图片或文件，也可拖入或粘贴','plus',locked||draft.edit)}${picker}
-     <textarea name="text" rows="1"${textLimit()} aria-label="发送给小库" placeholder="有什么想法，告诉小库…" ${locked?'disabled':''}>\n${esc(draft.text)}</textarea>
-     ${count||draft.edit||draft.parentId?button('quick',draft.edit?'手改':count?`${count} 项`:'分支'):glyph('quick','快捷对话','spark')}
+      <textarea name="text" rows="1"${textLimit()} aria-label="发送给小库" placeholder="有什么想法，告诉小库…" ${locked?(paused?'readonly':'disabled'):''}>\n${esc(draft.text)}</textarea>
+      ${count||draft.edit||draft.parentId?button('draft',draft.edit?'手改':count?`${count} 项`:'分支'):''}
       ${session?.running?glyph('stop','停止生成','stop',busy):glyph('send',hint,'up',busy||draft.edit)}
      ${glyph('open','展开小库','expand')}</div>
       ${error?`<small role="status">${esc(error)}</small>`:''}`
@@ -248,7 +275,7 @@ export function mountChat(root,ctx){
   const start=full?0:Math.max(0,messages.length-2)
   root.innerHTML=`<div class="dk-head dk-line"><strong>小库</strong>
    ${full?`<select name="session" aria-label="切换会话" ${locked?'disabled':''}>${options||'<option>新对话</option>'}</select>
-   ${button('new','新对话',0,locked)}${glyph('quick','快捷对话','down')}`:`<small>${draft.items.length?`已选 ${draft.items.length} 项`:'快捷对话'}</small>${glyph('open','完整展开','expand')}`}${button('min','收起')}</div>
+   ${button('new','新对话',0,locked)}${hasMessages()?glyph('quick','切换到快捷对话','contract'):glyph('min','缩回迷你输入框','contract')}`:`<small>${draft.items.length?`已选 ${draft.items.length} 项`:'快捷对话'}</small>${glyph('open','完整展开','expand')}`}</div>
     ${full?sessionTools(locked):''}
     ${messages.length||full?`<div class="dk-log" role="log" tabindex="0">${messages.slice(start).map((m,i)=>turn(m,start+i)).join('')||'<p>直接说说想画什么，也可以添加素材。</p>'}</div>`:''}
    <div class="dk-composer">
@@ -374,19 +401,25 @@ export function mountChat(root,ctx){
   if(e.key==='Escape'){e.preventDefault();return act({chat:'min'})}
   if(e.key==='Enter'&&e.ctrlKey&&e.target.name==='text'){e.preventDefault();return act({chat:steering()?'steer':'send'})}
  }
- root.onclick=e=>act(e.target.closest('[data-chat]')?.dataset)
- function act(data){
+ root.onclick=e=>{
+  const target=e.target.closest('[data-chat]'),action=target?.dataset.chat
+  if(paused&&(e.target.name==='text'&&!action||action==='draft'))return restoreChat()
+  return act(target?.dataset,target)
+ }
+ function act(data,target){
   if(!data)return
   const {chat,i}=data
-  if(chat==='min'||chat==='quick'||chat==='open'){
-   mode=chat==='min'?'mini':chat==='quick'?'quick':'focus'
+  if(paused&&['send','steer'].includes(chat))restoreChat()
+  if(chat==='min'||chat==='quick'||chat==='open'||chat==='draft'){
+   paused=null
+   mode=chat==='min'?'mini':chat==='quick'&&hasMessages()?'quick':'focus'
    draw();root.querySelector('textarea')?.focus()
-   if(chat==='open'||chat==='quick'&&enabled===null)return run('list',current())
+   if(chat==='open'||(chat!=='min'&&(enabled===null||error)))return run('list',current())
    return
   }
   if(busy)return
-  if(chat==='copy')return ctx.copy(session.messages[i].text)
-  if(chat==='copyCode'&&typeof codes[i]==='string')return ctx.copy(codes[i])
+  if(chat==='copy')return ctx.copy(session.messages[i].text,target)
+  if(chat==='copyCode'&&typeof codes[i]==='string')return ctx.copy(codes[i],target)
   if(chat==='zoom'){
    hidePeek()
    const url=(data.turn===''?draft:session.messages[data.turn]).images[i]
@@ -428,7 +461,7 @@ export function mountChat(root,ctx){
   }
   if(chat==='send'&&!draft.edit){
    if(!draft.text.trim())return ctx.toast('请告诉小库要做什么。')
-   if(mode==='mini')mode='quick'
+   if(mode==='mini')mode=hasMessages()?'quick':'focus'
    if(enabled===null){
     const original=draft
     return run('list').then(()=>{
@@ -450,7 +483,7 @@ export function mountChat(root,ctx){
   }
  }
  reset()
- return {add,has,reset,chatId:()=>mode!=='mini'?session?.id:undefined,
-  resumeChat(sessionId){mode='focus';draw();return run('list',{sessionId})},
+ return {add,has,reset,collapseChat,chatId:()=>mode!=='mini'?session?.id:undefined,
+  resumeChat(sessionId){paused=null;mode='focus';draw();return run('list',{sessionId})},
   privacyInfo:async()=>policy(await ctx.api({op:'chat',action:'privacy'}))}
 }

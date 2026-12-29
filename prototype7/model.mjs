@@ -51,6 +51,31 @@ export function peekTitle({title,text}){
  const generated=Array.from(compact).slice(0,28).join('')
  return title===text || title===text.slice(0,24).trim() || title===generated.trim()?'':title
 }
+export function previewText(x){
+ const esc=escapeHTML
+ if(x.kind===0)return `<span class="pr-category">${esc(x.category||'未分类')}</span><p>${esc(x.text)}${x.note?`<span class="pr-meaning">${esc(x.note)}</span>`:''}${x.avoid?`\n避免：${esc(x.avoid)}`:''}</p>`
+ const title=peekTitle(x),body=[x.text,x.note,x.avoid&&'避免：'+x.avoid].filter(Boolean).join('\n')
+ return `<p>${title?`<strong>${esc(title)}</strong> `:''}${esc(body)}</p>`
+}
+// 按实际字宽排两行，给末尾的选中项和更多按钮留位置，不改变分类顺序。
+export function categorySlots(widths,width,more,selected){
+ const all=widths.map((_,i)=>i)
+ function fits(sizes){
+  let row=1,used=0
+  for(const size of sizes){
+   if(used&&used+4+size>width){row++;used=0}
+   used+=size+(used?4:0)
+  }
+  return row<=2
+ }
+ if(fits(widths))return all
+ for(let n=all.length-1;n>0;n--){
+  const ids=all.slice(0,n)
+  if(selected>=n)ids.push(selected)
+  if(n===1||fits([...ids.map(i=>widths[i]),more]))return ids
+ }
+ return all
+}
 export function peekLayout(height,contentHeight){
  // 与 #peek 的内边距和边框、正文行高、提示行高对应。
  const space=height-26,more=contentHeight>space
@@ -98,4 +123,47 @@ export function asset(path){
   if(path==='/')return 'index.html'
   if(path==='/share-key.mjs')return 'share-key.mjs'
   return /^\/(?:(?:index|panel)\.html|(?:lab|app|icons|model|reverse|dock|share)\.mjs|(?:lab|panel|reverse|dock|share)\.css|art\/[1-6]\.svg)$/.test(path)?path.slice(1):null
+}
+
+// 仅在用户点击时写入纯文本。内网 HTTP 通常没有现代剪贴板接口，此时不得先 await。
+export async function copyText(text){
+ if(typeof text!=='string'||!text.length)return false
+ try{
+  if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);return true}
+ }catch{ /* 浏览器拒绝时尝试当前页面的选区复制。 */ }
+ if(typeof document==='undefined'||typeof document.execCommand!=='function')return false
+ const active=document.activeElement,selection=document.getSelection?.()
+ const ranges=Array.from({length:selection?.rangeCount||0},(_,i)=>selection.getRangeAt(i))
+ const caret=typeof active?.selectionStart==='number'?[active.selectionStart,active.selectionEnd,active.selectionDirection]:null
+ const scroll=[]
+ for(let node=active;node;node=node.parentElement)scroll.push([node,node.scrollTop,node.scrollLeft])
+ const field=document.createElement('textarea')
+ field.dataset.copy8a='';field.readOnly=true;field.tabIndex=-1;field.value=text
+ field.style.cssText='position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;user-select:text'
+ try{
+  const parent=active?.closest?.('dialog[open]')||document.querySelector('dialog:modal')||document.body
+  parent.append(field);field.focus({preventScroll:true});field.select()
+  return document.execCommand('copy')===true
+ }catch{return false}
+ finally{
+  field.remove()
+  try{
+   active?.focus?.({preventScroll:true})
+   selection?.removeAllRanges();for(const range of ranges)selection.addRange(range)
+   if(caret)active.setSelectionRange(...caret)
+  }catch{ /* 原元素可能已经随弹窗关闭。 */ }
+  for(const [node,top,left] of scroll){node.scrollTop=top;node.scrollLeft=left}
+ }
+}
+
+const copyTimers=new WeakMap()
+export function copied(button){
+ const state=copyTimers.get(button)??{children:[...button.childNodes]}
+ clearTimeout(state.timer)
+ button.replaceChildren('✓ 已复制')
+ state.timer=setTimeout(()=>{
+  button.replaceChildren(...state.children)
+  copyTimers.delete(button)
+ },1500)
+ copyTimers.set(button,state)
 }

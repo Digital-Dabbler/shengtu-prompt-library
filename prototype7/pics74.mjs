@@ -203,7 +203,7 @@ export function createPics(root,ctx,h){
   if(p74==='sync'&&r.misses>=3&&!r.stopping){r.misses=0;r.error='正在更新进度。';render();return poll(r)}
   if(p74==='zoom')return ctx.zoom(r.preview)
   if(p74==='retry')return confirmAction(r)
-  if(p74==='copy')return ctx.copy(r.text)
+  if(p74==='copy')return ctx.copy(r.text,button)
   if(p74==='open'&&ready(r)){
    r.open=!r.open;render()
    root.querySelector(`[data-p74=open][data-key="${r.key}"]`)?.focus({preventScroll:true})

@@ -359,7 +359,7 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
    }
    case 'remove':draft={title:draft.title,text:draft.text};return render()
    case 'infer':return run(active=>reverse(active,false))
-   case 'copy':return ctx.copy(current.savedId?(current.savedText??current.text):edits.get(current.id).text)
+   case 'copy':return ctx.copy(current.savedId?(current.savedText??current.text):edits.get(current.id).text,target)
    case 'inspect':{
     const row=ctx.rows().find(x=>x.id===current.savedId)
     return row?ctx.inspectItem(row):toast('找不到这条提示词，请刷新后再查看。')
