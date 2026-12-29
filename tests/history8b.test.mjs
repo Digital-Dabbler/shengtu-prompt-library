@@ -33,11 +33,17 @@ async function setup(t){
  const root={ownerDocument:{createElement:()=>({contains:()=>false}),addEventListener(){}},classList:{remove(){}},querySelector(){},replaceChildren(){this.innerHTML=''}}
  let h
  const settings={confirm:true,fail:null}
- const ctx={icon,esc,live:true,epoch:()=>0,rows:()=>[],toast:s=>messages.push(s),confirm:async(...args)=>{settings.question=args;return settings.confirm},api:async q=>{
+ const ctx={icon,esc,live:true,epoch:()=>0,rows:()=>[],refresh:async()=>{},toast:s=>messages.push(s),confirm:async(...args)=>{settings.question=args;return settings.confirm},api:async q=>{
   calls.push(q)
   if(q.action==='settings')return {enabled:true}
   if(q.action==='list')return {jobs:structuredClone(jobs)}
   if(q.action==='get')return jobs.find(j=>j.id===q.id)
+  if(['removeTerm','restoreTerm'].includes(q.action)){
+   const job=jobs.find(j=>j.id===q.id)
+   settings.terms??=job.newTerms;settings.hidden??=new Set()
+   if(q.action==='removeTerm')settings.hidden.add(q.termId);else settings.hidden.delete(q.termId)
+   return {...job,newTerms:settings.terms.filter(x=>!settings.hidden.has(x.id))}
+  }
   if(q.action==='remove'){
    if(q.id===settings.fail)throw Error('网络中断')
    const i=jobs.findIndex(j=>j.id===q.id);assert.ok(i>=0);jobs.splice(i,1);return {ok:true}
@@ -49,15 +55,38 @@ async function setup(t){
  t.after(()=>view.reset())
  return {root,settings,calls,jobs,forgot,h,messages,click:(action,id)=>root.onclick({target:{closest:()=>({dataset:{action,id}})}})}
 }
-test('历史列表只有统一管理，列表和详情均左侧返回，批次操作移至详情',async t=>{
+test('详情无多余菜单，批次只在历史管理中选中同组后显示',async t=>{
  const {root,click,jobs}=await setup(t)
  assert.match(root.innerHTML,/aria-label="返回收录"[\s\S]*任务历史[\s\S]*>管理</)
  assert.doesNotMatch(root.innerHTML,/本批操作|bulkPick|撤销本批|type="checkbox"/)
  assert.match(root.innerHTML,/新增 3 个小词/)
- root.scrollTop=75;await click('resume','a');assert.match(root.innerHTML,/aria-label="返回历史"/);assert.match(root.innerHTML,/batchGroup/)
+ root.scrollTop=75;await click('resume','a');assert.match(root.innerHTML,/aria-label="返回历史"/);assert.doesNotMatch(root.innerHTML,/batchGroup|ck-more|删除记录|更多操作/)
  await click('history');assert.equal(root.scrollTop,75)
- await click('resume','a');jobs[1].title='新的任务状态';await click('batchGroup','g');assert.match(root.innerHTML,/新的任务状态/);assert.match(root.innerHTML,/撤销本批/);assert.match(root.innerHTML,/aria-label="返回历史"/)
+ await click('manage');await click('pick','a');assert.match(root.innerHTML,/batchGroup/)
+ await click('pick','c');assert.doesNotMatch(root.innerHTML,/batchGroup/);await click('pick','c')
+ jobs[1].title='新的任务状态';await click('batchGroup','g');assert.match(root.innerHTML,/新的任务状态/);assert.match(root.innerHTML,/撤销本批/);assert.match(root.innerHTML,/aria-label="返回历史"/)
  await click('history');assert.equal(root.scrollTop,75)
+})
+
+test('按分类核对，撤销保留词名和位置，恢复或超时后只更新对应行',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const {root,click,jobs,calls}=await setup(t)
+ jobs[0].newTerms=['海浪','蓝色','细沙'].map((title,i)=>({title,id:String(i),browseCategory:i===1?'色彩':'场景',text:'a<b'}))
+ await click('resume','a');assert.match(root.innerHTML,/场景[\s\S]*海浪[\s\S]*细沙[\s\S]*色彩[\s\S]*蓝色/)
+ assert.match(root.innerHTML,/a&lt;b/);assert.doesNotMatch(root.innerHTML,/×/)
+ root.scrollTop=85;await click('removeTerm','0');assert.match(root.innerHTML,/ck-removed[\s\S]*海浪[\s\S]*restoreTerm/)
+ assert.equal(root.scrollTop,85);await click('removeTerm','2');await click('restoreTerm','0')
+ assert.match(root.innerHTML,/海浪[\s\S]*细沙/);t.mock.timers.tick(8000)
+ assert.doesNotMatch(root.innerHTML,/细沙|restoreTerm/);assert.match(root.innerHTML,/海浪/)
+ assert.equal(root.scrollTop,85);assert.deepEqual(calls.filter(q=>q.termId).map(q=>q.termId),['0','2','0'])
+})
+
+test('整批仍在排队时，详情可以进入批次取消，但不可勾选删除',async t=>{
+ const {root,click,jobs,h}=await setup(t)
+ for(const job of jobs)job.state='queued'
+ await h.history();await click('manage');await click('selectAll');assert.match(root.innerHTML,/已选 0/)
+ await click('manage');await click('resume','a');assert.match(root.innerHTML,/data-action="batchGroup"/)
+ await click('batchGroup','g');assert.match(root.innerHTML,/取消剩余任务/)
 })
 
 test('模拟库删除同批部分任务历史，不影响已存提示词、小词或其他成员',t=>{

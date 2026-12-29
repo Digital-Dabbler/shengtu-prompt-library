@@ -224,29 +224,44 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
   const {id,title,preview,savedId,newTerms=[]}=current
   const src=preview||ctx.rows?.().find(r=>r.id===savedId)?.img
   const thumb=src?`<span tabindex="0" class="ck-thumb"><img alt="参考图" src="${esc(src)}"><img aria-hidden="true" alt="" src="${esc(src)}"></span>`:''
-  const rows=newTerms.map(t=>`<li><span tabindex="0" class="ck-name">${esc(t.title)}<span role="tooltip">${esc(t.text||'')}<small>${esc([t.browseCategory,t.visualRole].filter(Boolean).join(' · '))}</small></span><button type="button" data-action="removeTerm" data-id="${esc(t.id)}" aria-label="移除${esc(t.title)}">×</button></li>`)
-  const order=newTerms.map(t=>t.id)
+  const terms=new Map(newTerms.map(t=>[t.id,t])),groups=new Map()
+  let order=[...terms.keys()]
   for(const [termId,entry] of removed){
-   if(entry.job!==id||newTerms.some(t=>t.id===termId))continue
-   const index=order.filter(key=>entry.before.includes(key)).length
-   order.splice(index,0,termId)
-   rows.splice(index,0,`<li class="ck-removed"><span>已移除</span>${button('restoreTerm','撤销','',false,termId)}</li>`)
+   if(entry.job!==id||terms.has(termId))continue
+   order=entry.order;terms.set(termId,entry.term)
   }
-  return `<div class="ck-title">${thumb}<h2>${esc(title||'收录记录')}</h2></div>
-   <small aria-live="polite">${rows.length?`本次新增的小词（${newTerms.length}）`:'本次没有新增小词'}</small>
-   <ul class="ck-list">${rows.join('')}</ul>${button('inspect','查看完整提示词 ›','ck-link')}`
+  for(const key of new Set([...order,...terms.keys()])){
+   const term=terms.get(key);if(!term)continue
+   const category=term.browseCategory||'未分类'
+   if(!groups.has(category))groups.set(category,[])
+   groups.get(category).push(term)
+  }
+  const row=t=>{
+   const undone=!newTerms.some(item=>item.id===t.id)
+   const label=undone?'取消撤销':'撤销收录'
+   const hint=undone?'取消撤销，恢复这个小词':'撤销这个小词的收录，8 秒内可恢复'
+   const arrow=`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 6 6v3"/></svg>`
+   return `<li${undone?' class="ck-removed"':''}><span tabindex="0" class="ck-name"><span class="ck-word">${esc(t.title)}</span><span role="tooltip">${esc(t.text||'')}${t.visualRole?`<small>${esc(t.visualRole)}</small>`:''}</span></span>${undone?'<small>已撤销</small>':''}<button type="button" data-action="${undone?'restoreTerm':'removeTerm'}" data-id="${esc(t.id)}" aria-label="${label}：${esc(t.title)}" title="${hint}">${arrow}</button></li>`
+  }
+  const blocks=[...groups].map(([category,items])=>`<section class="ck-section"><h3>${esc(category)}</h3><ul class="ck-list">${items.map(row).join('')}</ul></section>`).join('')
+  return `<div class="ck-review"><div class="ck-title">${thumb}<h2>${esc(title||'收录记录')}</h2></div>
+   <div class="ck-overview"><span aria-live="polite">新增 <b>${newTerms.length}</b> 个小词</span>${button('inspect','查看完整提示词 ›','ck-link')}</div></div>
+   ${blocks||'<p class="rv-note">本次没有新增小词，已收录的提示词可以照常使用。</p>'}`
  }
- function rememberRemoval(job,id,before){
+ function rememberRemoval(job,term,order){
+  const id=term.id
   const timer=setTimeout(()=>{
    removed.delete(id)
    if(checking()&&current.id===job){
-    const row=[...root.querySelectorAll?.('[data-action="restoreTerm"]')||[]].find(b=>b.dataset.id===id)
-    if(row&&current.newTerms.length)row.closest('li').remove()
+    const top=root.scrollTop
+    const row=[...root.querySelectorAll?.('[data-action="restoreTerm"]')||[]].find(b=>b.dataset.id===id)?.closest('li')
+    if(row&&row.parentElement.children.length>1)row.remove()
     else render()
+    root.scrollTop=top
    }
   },8000)
   timer.unref?.()
-  removed.set(id,{job,before,timer})
+  removed.set(id,{job,term,order,timer})
  }
  function result(){
   if(checking())return checkPage()
@@ -259,7 +274,7 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
    <div class="rv-actions">${button('copy',icon('copy')+'复制')}${button('inspect','查看提示词','rv-primary')}</div>`:''
   if(!x){
    const running=pending(current),ok=current.state==='done'
-   const actions=running?button('cancel','取消任务'):remove+(ok?'':button('retry','重试','rv-primary',!enabled))
+   const actions=running?button('cancel','取消任务')+(collector&&fromHistory&&current.group?button('batchGroup','管理进行中的批次','',false,current.group):''):remove+(ok?'':button('retry','重试','rv-primary',!enabled))
    const note=running?'<div class="rv-lines"><i></i><i></i></div><p class="rv-note">可以返回收录，稍后在历史中查看。</p>':
     ok?`<p>新增 ${Number(current.added)||0} 个小词</p>`:`<p>${esc(current.error||'')}</p><small>重试会再次调用模型，可能产生费用。</small>`
     return (preview?photo(preview):'')+`<h3>${esc(current.title||jobKind(current))} · ${status[current.state]}</h3>${note}${saved}${additions}<div class="rv-actions">${actions}</div>`
@@ -306,14 +321,13 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
   const list=screen==='history'
   const available=list&&managing?new Set(selectable().map(j=>j.id)):new Set()
   if(managing)for(const id of chosen)if(!available.has(id))chosen.delete(id)
-  const controls=list&&managing?`<div class="sm-manage">${button('selectAll',chosen.size===available.size&&chosen.size?'取消全选':'全选','',!available.size)}<small role="status">已选 ${chosen.size} 条</small>${button('deleteSelected','删除','sm-danger',!chosen.size)}</div>`:''
+  const selectedGroups=managing?new Set(history.filter(j=>chosen.has(j.id)).map(j=>j.group)):null
+  const group=selectedGroups?.size===1&&[...selectedGroups][0]
+  const controls=list&&managing?`<div class="sm-manage">${button('selectAll',chosen.size===available.size&&chosen.size?'取消全选':'全选','',!available.size)}<small role="status">已选 ${chosen.size} 条</small>${group?button('batchGroup','查看批次','',false,group):''}${button('deleteSelected','删除','sm-danger',!chosen.size)}</div>`:''
   const content={manual,history:records,result,home,batch:()=>batch.content()}[screen]()
-  const group=backHistory&&screen==='result'&&current?.group
-  const extra=(group?button('batchGroup','查看所在批次','',false,group):'')+(checking()?button('delete','删除记录'):'')
   const right=list?button('manage',managing?'完成':'管理','sm-manage-toggle',!history.length&&!managing):
-   extra?`<details class="ck-more"><summary aria-label="更多操作">⋯</summary><div>${extra}</div></details>`:
-   !backHistory&&['home','result','batch'].includes(screen)?button('history',icon('history')+'历史'):''
-  const bar=back+(checking()?'':`<h2>${heading}</h2>`)+right
+   !checking()&&!backHistory&&['home','result','batch'].includes(screen)?button('history',icon('history')+'历史'):''
+  const bar=back+`<h2>${checking()?'收录详情':heading}</h2>`+right
   root.innerHTML=`<div class="rv-wrap in7 sm7"><div class="sm-nav"><div class="rv-bar">${bar}</div>${controls}</div>${error?`<p role="alert">${esc(error)}</p>`:''}${content}</div>`
   if(screen==='result'&&edits.has(current.id))syncSelection(edits.get(current.id).selected)
   if(collector&&screen==='history')root.scrollTop=historyTop
@@ -362,11 +376,11 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
  root.onclick=e=>{
   const target=e.target.closest('[data-action]');if(!target||target.disabled||root.inert)return
   const {action,id}=target.dataset;error=''
-    if(collector&&screen==='result'&&action==='batchGroup')return run(async active=>{
+    if(collector&&['history','result'].includes(screen)&&action==='batchGroup')return run(async active=>{
      const {jobs}=await api('list');if(!active())return
      history=jobs;batch.observe(jobs)
      if(!jobs.some(j=>j.group===id)){render('history');toast('该批次已不存在');return}
-     batch.click(action,id,target)
+     fromHistory=true;batch.click(action,id,target)
     })
     if(action==='batchGroup'||(screen==='batch'&&!['home','history'].includes(action))||
     (collector&&screen==='history'&&action.startsWith('group')))return batch.click(action,id,target)
@@ -395,13 +409,14 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
    })
     case 'restoreTerm':case 'removeTerm':return run(async active=>{
      const job=current.id,top=root.scrollTop
-     const before=current.newTerms.slice(0,current.newTerms.findIndex(t=>t.id===id)).map(t=>t.id)
-     for(const [key,entry] of removed)if(entry.job===job&&!entry.before.includes(id))before.push(key)
+     const term=current.newTerms.find(t=>t.id===id)
+     const order=[...removed.values()].find(entry=>entry.job===job)?.order??current.newTerms.map(t=>t.id)
+     if(action==='removeTerm'&&!term)return
      if(action==='restoreTerm'&&removed.get(id)?.job!==job)return
      if(!checking()&&(!await ctx.confirm('移除这个小词？','只撤回本次新增的小词，保留提示词。')||!active()))return
      const updated=await api(action,{id:job,termId:id});if(!active())return
      if(action==='restoreTerm'){clearTimeout(removed.get(id)?.timer);removed.delete(id)}
-     else if(checking())rememberRemoval(job,id,before)
+     else if(checking())rememberRemoval(job,term,order)
      else toast('已移除小词')
      showJob(updated);root.scrollTop=top;await ctx.refresh()
     })

@@ -36,25 +36,34 @@
 #reverse .sm7 summary:hover, #reverse .sm7 .rv-term:hover { background:var(--soft); }
 #reverse .sm7 .rv-lines { margin:16px 0; }
 #reverse .sm7 small + .rv-actions { margin-top:12px; }
-#reverse .sm7 .ck-more { position:relative; margin:0 0 0 auto }
-#reverse .ck-more summary { list-style:none; font-size:20px; line-height:20px }
-#reverse .ck-more>div { position:absolute; right:0; background:var(--paper); box-shadow:var(--shadow); padding:4px; border-radius:12px }
-#reverse .ck-more button { width:100%; white-space:nowrap; padding:8px 12px; justify-content:flex-start }
-#reverse .ck-title { display:flex; gap:12px; align-items:center; margin-bottom:8px }
-#reverse .ck-title h2 { margin:0; overflow-wrap:anywhere; font-size:18px; line-height:28px }
+#reverse .ck-review { background:var(--soft); border-radius:12px; padding:16px 16px 8px }
+#reverse .ck-title { display:flex; gap:12px; align-items:center }
+#reverse .ck-title h2 { margin:0; overflow-wrap:anywhere; font-size:20px; line-height:28px; text-align:left }
+#reverse .ck-overview { display:flex; align-items:center; justify-content:space-between; gap:4px; flex-wrap:wrap; margin-top:8px; font-size:12px; color:var(--muted) }
+#reverse .ck-overview b { font-size:16px; color:var(--accent); font-weight:600 }
+#reverse .ck-review .ck-link { font-size:12px; color:var(--accent); margin-right:-8px; font-weight:600 }
+#reverse .ck-review .ck-link:hover { background:var(--paper) }
 #reverse .ck-thumb { position:relative; flex:none }
 #reverse .ck-thumb img { display:block; width:48px; height:48px; object-fit:cover; border-radius:8px }
 #reverse .ck-thumb img+img { position:absolute; display:none; z-index:5; top:100%; left:0; width:min(320px,85vw); height:auto; max-height:50vh; object-fit:contain; background:var(--paper); box-shadow:var(--shadow); pointer-events:none }
 #reverse .ck-thumb:is(:hover,:focus) img+img { display:block }
-#reverse .ck-list { margin:8px 0; padding:0; background:var(--paper); border-radius:12px }
-#reverse .ck-list li { display:flex; align-items:center; justify-content:space-between; min-height:40px; padding:0 4px 0 12px; font-size:14px; line-height:20px; border-radius:8px }
-#reverse .ck-list li:is(:hover,:focus-within) { background:var(--soft) }
-#reverse .ck-list button { min-width:32px; min-height:32px; border:none; color:var(--muted); font-size:18px }
-#reverse .ck-list button:hover { color:var(--ink); background:var(--paper) }
-#reverse .ck-name { flex:1; position:relative; padding:8px 0; overflow-wrap:anywhere }
+#reverse .ck-section { margin-top:16px }
+#reverse .ck-section h3 { display:flex; align-items:center; gap:8px; margin:0 0 4px; font-size:12px; line-height:20px; color:var(--accent) }
+#reverse .ck-section h3::after { content:''; height:1px; flex:1; background:var(--line) }
+#reverse .ck-list { margin:0; padding:0; list-style:none }
+#reverse .sm7 .ck-list li { display:flex; align-items:center; min-height:40px; padding:0 4px 0 8px; gap:8px; font-size:14px; line-height:20px; border-radius:8px }
+#reverse .ck-list li:nth-child(odd) { background:var(--paper) }
+#reverse .sm7 .ck-list li:is(:hover,:focus-within) { background:var(--soft) }
+#reverse .sm7 .ck-list button { margin-left:auto; flex:0 0 36px; height:36px; padding:8px; color:var(--muted) }
+#reverse .sm7 .ck-list button:is(:hover,:focus-visible) { color:var(--accent); background:var(--paper) }
+#reverse .sm7 .ck-name { flex:1; min-width:0; position:relative; padding:8px 0; overflow-wrap:anywhere }
 #reverse .ck-name [role=tooltip] { display:none; pointer-events:none; position:absolute; top:100%; left:0; width:100%; padding:12px; max-height:32vh; overflow:hidden; background:var(--ink); color:var(--paper); border-radius:8px; box-shadow:var(--shadow); z-index:3 }
 #reverse .ck-name:is(:hover,:focus-visible) [role=tooltip] { display:block }
 #reverse .ck-name.ck-up [role=tooltip] { top:auto; bottom:100% }
 #reverse .ck-name small { display:block; color:inherit; margin-top:4px }
 #reverse .ck-list .ck-removed { color:var(--muted) }
-#reverse .ck-list .ck-removed button, #reverse .sm7 .ck-link { font-size:14px; color:var(--accent); border:none }
+#reverse .ck-removed .ck-word { text-decoration:line-through }
+#reverse .ck-removed>small { flex:none }
+#reverse .sm-manage { flex-wrap:wrap }
+#reverse .sm7 .ck-list .ck-removed button { color:var(--accent); background:var(--soft) }
+#reverse .ck-removed button svg { transform:scaleX(-1) }
