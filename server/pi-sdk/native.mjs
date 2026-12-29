@@ -36,8 +36,34 @@ function restore(root, sessionId, entries, parentLeaf) {
   return manager;
 }
 
+const stages = new Map(Object.entries({
+  workbook:'sheet', list_attachments:'files', read_image:'image', library_query:'library',
+  search_materials:'search', material_details:'details', similar_materials:'similar', check_duplicate:'duplicate',
+  propose:'proposal', propose_batch:'proposal', workspace_search:'notes', workspace_read:'notes',
+  workspace_edit:'draft', workspace_write:'draft', read:'document',
+}));
+
+// 原生工具可以并行完成。只传固定阶段，调用编号和工具内容始终留在本轮内部。
+export function watchTools(session, tools, emit, signal) {
+  const active = new Map();
+  const unsubscribe = session.subscribe(event => {
+    if (signal?.aborted) return;
+    const {type,toolCallId:id,toolName:name} = event;
+    if (type === 'tool_execution_start') {
+      if (!tools.includes(name) || !stages.has(name)) return;
+      const kind = name==='read' && typeof event.args?.path==='string' && event.args.path.startsWith('skills/') ? 'skill' : stages.get(name);
+      active.set(id,kind);
+    } else if (type === 'tool_execution_end' && active.has(id)) {
+      const kind = active.get(id); active.delete(id);
+      if (!active.size) return emit({kind,state:event.isError?'failed':'done'});
+    } else return;
+    emit({kind:[...active.values()].at(-1),state:'active'});
+  });
+  return () => { unsubscribe(); active.clear(); };
+}
+
 export async function runNative({ root, sessionId, entries = [], parentLeaf, prompt, images = [], tools = [],
-  skillsDir, signal, runtime, model, maxCalls, onReady }) {
+  skillsDir, signal, runtime, model, maxCalls, onReady, onProgress }) {
   if (!runtime || !model) throw new Error('小库模型未配置');
   if (maxCalls !== undefined && (!Number.isSafeInteger(maxCalls) || maxCalls < 0)) throw new Error('小库调用额度无效');
   let calls = 0, exceeded = false;
@@ -69,10 +95,12 @@ export async function runNative({ root, sessionId, entries = [], parentLeaf, pro
     resourceLoader: resources(root, agentDir, skillsDir), noTools: 'builtin', tools: names, customTools: tools,
   });
   const abort = () => { void session.abort(); };
+  let unwatch;
   signal?.addEventListener('abort', abort, { once: true });
   try {
     checkState();
     if (session.getAllTools().some(tool => !names.includes(tool.name))) throw new Error('小库工具权限异常');
+    if (onProgress) unwatch = watchTools(session,names,onProgress,signal);
     await onReady?.({ steer: text => session.steer(JSON.stringify({ text })) });
     checkState();
     await session.prompt(prompt, { images, expandPromptTemplates: false });
@@ -93,6 +121,7 @@ export async function runNative({ root, sessionId, entries = [], parentLeaf, pro
     checkState();
     throw Object.assign(error, { calls });
   } finally {
+    unwatch?.();
     signal?.removeEventListener('abort', abort);
     session.dispose();
   }

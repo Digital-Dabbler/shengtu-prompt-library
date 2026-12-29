@@ -31,6 +31,65 @@ function mount(messages=[]){
   text(value){input.value=value;root.oninput({target:input})}}
 }
 
+test('原生 Pi 会话只上报真实工具阶段，不转发参数、返回正文或模型消息',async t=>{
+ const {ModelRuntime}=await import('../server/pi-sdk/node_modules/@earendil-works/pi-coding-agent/dist/index.js')
+ const {createAssistantMessageEventStream}=await import('../server/pi-sdk/node_modules/@earendil-works/pi-ai/dist/index.js')
+ const {runNative}=await import('../server/pi-sdk/native.mjs')
+ const root=mkdtempSync(join(tmpdir(),'pi-events-'));t.after(()=>rmSync(root,{recursive:true,force:true}))
+ const runtime=await ModelRuntime.create({modelsPath:null,authPath:join(root,'empty.json'),allowModelNetwork:false})
+ t.after(()=>runtime.dispose?.())
+ const cost={input:0,output:0,cacheRead:0,cacheWrite:0},model={id:'offline',name:'test',provider:'offline',api:'mock',input:['text'],contextWindow:64000,maxTokens:4096,cost}
+ const parts=[{type:'toolCall',id:crypto.randomUUID(),name:'read',arguments:{path:'skills/synthetic/SKILL.md'}},{type:'toolCall',id:crypto.randomUUID(),name:'read',arguments:{path:'file:1'}},{type:'text',text:'模拟回复'}]
+ Object.assign(runtime,{hasConfiguredAuth:()=>true,getModel:()=>model,getPhysicalModel:()=>model,streamSimple(){
+  const part=parts.shift(),reason=part.type==='toolCall'?'toolUse':'stop',stream=createAssistantMessageEventStream()
+  const message={role:'assistant',model:model.id,api:model.api,provider:model.provider,timestamp:Date.now(),stopReason:reason,content:[part],usage:{...cost,totalTokens:0,cost:{...cost,total:0}}}
+  stream.push({type:'done',reason,message});stream.end(message);return stream
+ }})
+ const events=[],read={name:'read',label:'读',description:'模拟',parameters:{type:'object',properties:{path:{type:'string'}}},execute:async(_,args)=>{
+  if(args.path==='file:1')throw Error('模拟失败细节')
+  return {content:[{type:'text',text:'模拟内容'}],details:{}}
+ }}
+ const result=await runNative({root,sessionId:crypto.randomUUID(),runtime,model,prompt:'离线',tools:[read],onProgress:event=>events.push(event)})
+ assert.equal(result.text,'模拟回复');assert.deepEqual(events,[{kind:'skill',state:'active'},{kind:'skill',state:'done'},{kind:'document',state:'active'},{kind:'document',state:'failed'}])
+})
+
+test('同时执行工具时优先显示最近仍在运行的动作，忽略未知事件，结束后退订',async()=>{
+ const {watchTools}=await import('../server/pi-sdk/native.mjs')
+ let listener;const events=[],controller=new AbortController()
+ const unwatch=watchTools({subscribe(fn){listener=fn;return ()=>{listener=null}}},['search_materials','read_image'],e=>events.push(e),controller.signal)
+ const send=(id,toolName,kind)=>listener({type:'tool_execution_'+kind,toolName,toolCallId:id,args:{text:'不可见'},result:'不可见'})
+ send(1,'search_materials','start');send(2,'read_image','start');send(3,'unknown','start');send(2,'read_image','end');send(1,'search_materials','end')
+ controller.abort();send(4,'read_image','start');unwatch();assert.equal(listener,null)
+ assert.deepEqual(events.map(e=>[e.kind,e.state]),[['search','active'],['image','active'],['search','active'],['search','done']])
+})
+
+test('进度仅同库同账号当前会话可见，取消后迟到事件不生效且不写历史',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'swc-spaces-'));t.after(()=>rmSync(dir,{recursive:true,force:true}))
+ const store=openStorage(dir),a=crypto.randomUUID(),b=crypto.randomUUID(),gate=Promise.withResolvers(),ready=Promise.withResolvers()
+ const chat=createPiChat({models:['mock'],provider:'offline',open:async()=>({model:{}}),buildTools:()=>[],run:async({onProgress})=>{ready.resolve(onProgress);await gate.promise;return {text:'已完成',leaf:'a',entries:[{id:'a',parentId:null}]}}})
+ const call=(action,sessionId,user=a)=>chat.dispatch(store,user,{pick:()=>[]},{action,sessionId,notice:'["offline","mock",2]',text:'测试'})
+ const old=call('new').session.id,id=call('send').session.id,update=await ready.promise
+ try{
+  update({kind:'search',state:'active',args:'不应透传'})
+  assert.deepEqual(call('list',id).session.progress,{kind:'search',state:'active'})
+  assert.ok(!call('list',old).session.progress);assert.throws(()=>call('list',id,b))
+  assert.ok(!JSON.stringify(store.read('members/'+a+'/data/pi711.json')).includes('progress'))
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});update({kind:'search',state:'done'})
+  assert.equal(call('list',id).session.progress.state,'done');t.mock.timers.tick(4500);assert.ok(!call('list',id).session.progress)
+  call('stop',id);update({kind:'search',state:'done'});assert.ok(!call('list',id).session.progress)
+ }finally{gate.resolve();await new Promise(r=>setImmediate(r));chat.close()}
+})
+
+test('轮询直接更新工具短句，保留追加输入，完成后不残留',async t=>{
+ t.mock.timers.enable({apis:['setTimeout','setInterval','Date'],now:1000})
+ const ui=mount(),status={};const query=ui.root.querySelector;ui.root.querySelector=q=>q==='[data-elapsed]'?status:query(q)
+ let step=0
+ ui.ctx.api=async()=>({session:{id:'s',running:step<2,messages:[reply],progress:[{kind:'search',state:'active'},{kind:'search',state:'done'}][step++]},sessions:[],privacy:{native:true},enabled:true})
+ await ui.click('open');assert.match(ui.root.innerHTML,/正在翻词库/);ui.text('补充要求')
+ t.mock.timers.tick(1500);await new Promise(r=>setImmediate(r));assert.match(status.textContent,/刚查过词库/);assert.equal(ui.input.value,'补充要求')
+ t.mock.timers.tick(1500);await new Promise(r=>setImmediate(r));assert.doesNotMatch(ui.root.innerHTML,/刚查过词库|正在翻词库/);ui.dock.reset()
+})
+
 test('计时从确认发送开始，等待时不猜测模型动作，完成后显示本轮用时',async t=>{
  t.mock.timers.enable({apis:['setTimeout','setInterval','Date'],now:1000})
  const ui=mount(),status={};const query=ui.root.querySelector;ui.root.querySelector=q=>q==='[data-elapsed]'?status:query(q)

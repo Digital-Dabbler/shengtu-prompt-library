@@ -66,11 +66,13 @@ function branch(session,user){
  for(let m=user;m;m=index.get(m.parentId))path.unshift(m)
  return path
 }
-function view(session,running){
+function view(session,job){
  if(!session)return null
+ const running=job?.id===session.id
+ const progress=running&&job.progress&&(job.progress.state==='active'||Date.now()-job.progressAt<4500)?job.progress:null
  const messages=session.messages.map(({leaf,files,imageFiles,...m})=>({...m,...files&&{files:files.map(({name})=>({name}))}}))
  const error=session.error||(!running&&messages.at(-1)?.role==='user'?'回复已停止或中断，可重新生成':undefined)
- return {id:session.id,title:session.title,messages,running,error}
+ return {id:session.id,title:session.title,messages,running,error,...progress&&{progress:{...progress}}}
 }
 
 export function createPiChat(config){
@@ -112,7 +114,12 @@ export function createPiChat(config){
    const prompt=JSON.stringify({text:user.text,materials:user.materials,files:files.map(f=>f.name),images:images.length,manualParent:parent?.manual?parent.text:undefined,additional:user.additional})
    result=await run({root,sessionId:session.id,entries:session.entries,parentLeaf:parent?.leaf??null,prompt,
     images:(user.images||[]).map(url=>({type:'image',mimeType:'image/jpeg',data:url.split(',')[1]})),
-    tools,skillsDir,signal,runtime,model,onReady:controls=>{if(!job.ended&&!signal.aborted)job.controls=controls}})
+    tools,skillsDir,signal,runtime,model,onReady:controls=>{if(!job.ended&&!signal.aborted)job.controls=controls},
+    onProgress:({kind,state})=>{
+     if(job.ended||signal.aborted||!jobs.has(job))return
+     if(!['skill','document','sheet','files','image','library','search','details','similar','duplicate','proposal','notes','draft'].includes(kind)||!['active','done','failed'].includes(state))return
+     job.progress={kind,state};job.progressAt=Date.now()
+    }})
    text(result.text)
   }catch(e){
    failure=({PI_BUDGET:'已达本轮模型调用上限，未自动重试',NO_VISION:'当前模型不支持图片，请切换模型'})[e?.code]||'小库未能回复，请检查独立模型配置后重试'
@@ -243,7 +250,7 @@ export function createPiChat(config){
     }
    }
   }
-  return {enabled,privacy:privacy(),canRename:true,...approvedBatch&&{approvedBatch},session:view(s,active()?.id===s?.id),sessions:sessions.map(({id,title,updatedAt,entries})=>{
+  return {enabled,privacy:privacy(),canRename:true,...approvedBatch&&{approvedBatch},session:view(s,active()),sessions:sessions.map(({id,title,updatedAt,entries})=>{
    const stamp=updatedAt||Date.parse(entries?.at(-1)?.timestamp)
    return {id,title,...Number.isFinite(stamp)&&stamp>0&&{updatedAt:stamp}}
   })}

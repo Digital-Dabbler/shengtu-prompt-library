@@ -6,6 +6,21 @@ const fresh=()=>({text:'',steer:'',items:[],images:[],files:[]})
 const picker=`<input type="file" hidden multiple accept="${accept}">`
 const parseInfo='选择 Office 或 PDF 后，原件会传到当前词库服务所在的电脑，只在内存中解析文字，不保存原件，也不调用模型。'
 const hint='发送给小库 · 可能产生模型费用 · Ctrl + Enter'
+const toolPhrases={
+ search:['正在翻词库，找找灵感…','刚查过词库'],library:['正在查词库里的记录…','刚查过词库记录'],
+ details:['正在细看素材…','刚看过素材详情'],similar:['正在找风格相近的素材…','刚查过相似素材'],
+ duplicate:['正在看看有没有重复的…','刚核对过重复项'],skill:['正在翻创作手册…','刚翻过创作手册'],
+ files:['正在清点附件…','刚查过附件清单'],document:['正在翻阅附件…','刚读过附件'],
+ sheet:['正在查看表格…','刚查过表格'],image:['正在看参考图的细节…','刚看过参考图'],
+ notes:['正在翻这段对话的笔记…','刚查过会话笔记'],draft:['正在整理会话草稿…','刚整理过草稿'],
+ proposal:['正在拟一份修改建议…','已拟好建议，尚未写入词库']
+}
+function toolPhrase(event){
+ if(!event||!Object.hasOwn(toolPhrases,event.kind))return ''
+ if(event.state==='failed')return '这一步没走通，正在等后续回复…'
+ const [doing,done]=toolPhrases[event.kind]
+ return event.state==='active'?doing:event.state==='done'?done:''
+}
 function policy({enabled,privacy},brief=false){
  const model=privacy?`${privacy.endpoint||privacy.provider} / ${privacy.model?.replace?.(privacy.provider+'/','')??'未设置'}`:enabled?'已启用':'未启用'
  if(brief)return `近期对话、附件和引用素材可能会交给模型（${model}）处理，并产生费用。`
@@ -36,7 +51,7 @@ export function mountChat(root,ctx){
  const elapsed=()=>Math.max(0,Math.round((Date.now()-started)/1000))
  const duration=n=>n<60?`${n} 秒`:`${Math.floor(n/60)} 分 ${n%60} 秒`
  function progress(){
-  const sec=elapsed(),text=phase==='wait'?(sec<12?'思考中…':sec<30?'小库还在琢磨呢…':'这次有点慢，还在等回复…'):phase
+  const sec=elapsed(),text=phase==='wait'?toolPhrase(session?.progress)||(sec<12?'思考中…':sec<30?'小库还在琢磨呢…':'这次有点慢，还在等回复…'):phase
   return `${text} · ${observed?'已等':'已用'} ${duration(sec)}`
  }
  function track(label,late=false){
@@ -483,10 +498,12 @@ export function mountChat(root,ctx){
   finally{
    if(active()){
     busy=false
-    if(!poll||!session?.running||error){
-     draw()
-     if(mode!=='mini'&&!poll)root.querySelector(session?.running&&!steering()?'[data-chat="stop"]':'textarea')?.focus()
-    }
+     if(!poll||!session?.running||error){
+      draw()
+      if(mode!=='mini'&&!poll)root.querySelector(session?.running&&!steering()?'[data-chat="stop"]':'textarea')?.focus()
+     }else{
+      const label=root.querySelector('[data-elapsed]');if(label)label.textContent=progress()
+     }
     if(session?.running&&!error)timer=setTimeout(()=>run('list',current(),true),1500)
    }
   }
