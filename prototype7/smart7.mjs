@@ -35,6 +35,10 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
  let history=[]
  let collector,host,joint=false
  let historyTop=0,homeTop=0,fromHistory=false
+ let managing=false
+ const chosen=new Set()
+ const selectable=()=>history.filter(j=>!pending(j))
+ function endManage(){managing=false;chosen.clear()}
  const feedback=jobs=>collector?.feedback?.(jobs)
  async function setAuto(value){
   const valid=activeCheck()
@@ -79,7 +83,7 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
   batch?.reset()
   collector?.dispose();collector=null
    history=[]
-  historyTop=homeTop=0;fromHistory=false
+  historyTop=homeTop=0;fromHistory=false;endManage()
   current=null;edits.clear();draft=empty();term=empty();enabled=auto=false;error=''
   if(!createCollect)render('home')
   const active=activeCheck()
@@ -122,11 +126,17 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
   const record=job=>{
    const src=job.preview||pictures.get(job.savedId)
    const img=src?`<img src="${esc(src)}" alt="" loading="lazy">`:`<b class="sm-type" aria-label="文字">${icon('edit')}</b>`
-   const time=job.at?new Date(job.at).toLocaleString('zh-CN'):''
+   const date=new Date(job.at),today=new Date()
+   const pad=n=>String(n).padStart(2,'0')
+   const day=date.toDateString()===today.toDateString()?'今天':`${date.getFullYear()===today.getFullYear()?'':date.getFullYear()+'/'}${date.getMonth()+1}/${date.getDate()}`
+   const time=job.at&&Number.isFinite(+date)?`${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`:''
    const state=job.undone?'已撤销':job.state==='failed'?(job.savedId?'已收录，提词失败':'失败'):
     job.state!=='done'?status[job.state]:job.reused?'重复':job.savedId?'已收录':job.kind==='image'?'待收录':'已完成'
-   const added=job.savedId&&job.state==='done'&&!job.undone?`<br>新增 ${Number(job.added)||0} 个小词`:''
-   return button('resume',`${img}<span><strong>${esc(job.title||jobKind(job))}</strong><small>${time}</small></span><small class="sm-state">${state}${added}</small>`,'rv-record',false,job.id)
+   const added=job.savedId&&job.state==='done'&&!job.undone&&job.added>0?`新增 ${Number(job.added)} 个小词`:''
+   const checked=chosen.has(job.id),title=job.title||jobKind(job)
+   const meta=[time,added].filter(Boolean).join(' · ')
+   const pick=managing?`<i class="sm-check" aria-hidden="true">${checked?icon('check'):''}</i>`:''
+   return `<button type="button" class="rv-record sm-history-row" data-action="${managing?'pick':'resume'}" data-id="${esc(job.id)}" ${managing?`aria-pressed="${checked}"${pending(job)?' disabled':''}`:''}>${pick}${img}<span><strong title="${esc(title)}">${esc(title)}</strong><small>${meta}</small></span><small class="sm-state" data-state="${esc(job.state)}">${esc(state)}</small></button>`
   }
   return (batch?batch.records(history,record):history.map(record).join(''))||'<p class="rv-empty">还没有图片反推或提词记录</p>'
  }
@@ -135,6 +145,27 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
    const job=await api('get',{id});if(!active())return
    fromHistory=screen==='history';showJob(job)
   })
+ }
+ function forget(ids){
+  collector?.forget?.(ids)
+  for(const id of ids){stop(id);edits.delete(id);chosen.delete(id)}
+  history=history.filter(j=>!ids.includes(j.id))
+  batch?.observe(history)
+ }
+ async function deleteSelected(active){
+  const ids=selectable().filter(j=>chosen.has(j.id)).map(j=>j.id)
+  if(!ids.length||!await ctx.confirm(`删除 ${ids.length} 条任务记录？`,'仅删除个人任务历史，不影响已收录的提示词和小词。未收录的结果将无法找回。','删除记录')||!active())return
+  const done=[]
+  try{
+   for(const id of ids){
+    await api('remove',{id});if(!active())return
+    done.push(id)
+   }
+  }catch(e){
+   if(!active()||e.stale)return
+   forget(done);error=`已确认删除 ${done.length} 条。${e.message}，请重新打开历史核对。`;render();return
+  }
+  forget(done);endManage();render();toast(`已删除 ${done.length} 条任务记录`)
  }
  async function loadHistory(active,group){
    const {jobs}=await api('list');if(!active())return
@@ -257,6 +288,7 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
   await ctx.refresh()
  }
  function render(next=screen){
+  if(next!=='history')endManage()
   if(collector&&screen==='home'&&next!=='home'){homeTop=root.scrollTop;historyTop=0}
   if(collector&&screen==='history')historyTop=root.scrollTop
   if(next!==screen)root.scrollTop=0
@@ -268,11 +300,21 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
    return
   }
   const heading={home:'收录提示词',batch:'批量收录',manual:'手动添加小词',history:'任务历史',result:current&&jobKind(current)}[screen]
-  const nav=collector&&screen==='result'&&fromHistory?button('history','返回历史'):
-   (screen==='home'?'':button('home','返回收录'))+(['home','result','batch'].includes(screen)?button('history',icon('history')+'历史'):'')
+  const backHistory=collector&&fromHistory&&['result','batch'].includes(screen)
+  const backLabel=backHistory?'返回历史':'返回收录'
+  const back=screen==='home'?'':`<button type="button" data-action="${backHistory?'history':'home'}" class="sm-back" title="${backLabel}" aria-label="${backLabel}">${icon('back')}</button>`
+  const list=screen==='history'
+  const available=list&&managing?new Set(selectable().map(j=>j.id)):new Set()
+  if(managing)for(const id of chosen)if(!available.has(id))chosen.delete(id)
+  const controls=list&&managing?`<div class="sm-manage">${button('selectAll',chosen.size===available.size&&chosen.size?'取消全选':'全选','',!available.size)}<small role="status">已选 ${chosen.size} 条</small>${button('deleteSelected','删除','sm-danger',!chosen.size)}</div>`:''
   const content={manual,history:records,result,home,batch:()=>batch.content()}[screen]()
-  const bar=checking()?`${nav}<details class="ck-more"><summary aria-label="更多操作">⋯</summary>${button('delete','删除记录')}</details>`:`<h2>${heading}</h2>${nav}`
-  root.innerHTML=`<div class="rv-wrap in7 sm7"><div class="rv-bar">${bar}</div>${error?`<p role="alert">${esc(error)}</p>`:''}${content}</div>`
+  const group=backHistory&&screen==='result'&&current?.group
+  const extra=(group?button('batchGroup','查看所在批次','',false,group):'')+(checking()?button('delete','删除记录'):'')
+  const right=list?button('manage',managing?'完成':'管理','sm-manage-toggle',!history.length&&!managing):
+   extra?`<details class="ck-more"><summary aria-label="更多操作">⋯</summary><div>${extra}</div></details>`:
+   !backHistory&&['home','result','batch'].includes(screen)?button('history',icon('history')+'历史'):''
+  const bar=back+(checking()?'':`<h2>${heading}</h2>`)+right
+  root.innerHTML=`<div class="rv-wrap in7 sm7"><div class="sm-nav"><div class="rv-bar">${bar}</div>${controls}</div>${error?`<p role="alert">${esc(error)}</p>`:''}${content}</div>`
   if(screen==='result'&&edits.has(current.id))syncSelection(edits.get(current.id).selected)
   if(collector&&screen==='history')root.scrollTop=historyTop
   if(error)root.scrollTop=0
@@ -320,9 +362,27 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
  root.onclick=e=>{
   const target=e.target.closest('[data-action]');if(!target||target.disabled||root.inert)return
   const {action,id}=target.dataset;error=''
-   if(action==='batchGroup'||(screen==='batch'&&!['home','history'].includes(action))||
+    if(collector&&screen==='result'&&action==='batchGroup')return run(async active=>{
+     const {jobs}=await api('list');if(!active())return
+     history=jobs;batch.observe(jobs)
+     if(!jobs.some(j=>j.group===id)){render('history');toast('该批次已不存在');return}
+     batch.click(action,id,target)
+    })
+    if(action==='batchGroup'||(screen==='batch'&&!['home','history'].includes(action))||
     (collector&&screen==='history'&&action.startsWith('group')))return batch.click(action,id,target)
   switch(action){
+   case 'manage':if(managing)endManage();else managing=true;return render()
+   case 'pick':
+    if(!managing||!history.some(j=>j.id===id&&!pending(j)))return
+    if(chosen.has(id))chosen.delete(id);else chosen.add(id)
+    render();root.querySelector(`[data-action="pick"][data-id="${id}"]`)?.focus({preventScroll:true});return
+   case 'selectAll':{
+    if(!managing)return
+    const jobs=selectable(),all=jobs.every(j=>chosen.has(j.id));chosen.clear()
+    if(!all)for(const j of jobs)chosen.add(j.id)
+    return render()
+   }
+   case 'deleteSelected':if(managing)return run(deleteSelected);return
    case 'batch':return batch.open()
    case 'history':return run(loadHistory)
    case 'resume':return resume(id)
@@ -349,7 +409,7 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
     if(!await ctx.confirm('删除任务记录？','已收录的内容不受影响。')||!active())return
     const {id}=current
     await api('remove',{id});if(!active())return
-    stop(id);edits.delete(id);current=null;history=history.filter(job=>job.id!==id);render('history')
+    forget([id]);current=null;render('history')
     await loadHistory(active)
    })
    case 'zoom':return ctx.zoom(screen==='result'?current.preview:draft.preview)

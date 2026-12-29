@@ -261,5 +261,11 @@ export function createPics(root,ctx,h){
   const all=root.querySelector('[name=p74All]');if(all)all.indeterminate=!all.checked&&picked().length>0
  }
  mount(root)
- return {start,mount,dispose,busy,refresh:render}
+  function forget(ids){
+   const stale=rows.filter(r=>ids.has(r.id))
+   if(!stale.length)return
+   for(const r of stale){clearTimeout(r.timer);r.timer=null;r.state='removed'}
+   rows=rows.filter(r=>!ids.has(r.id));render()
+  }
+  return {start,mount,dispose,busy,refresh:render,forget}
 }

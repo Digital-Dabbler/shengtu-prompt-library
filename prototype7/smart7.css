@@ -6,10 +6,29 @@
  display:block; width:100%; margin:4px 0 12px; padding:8px; background:var(--paper);
  border:1px solid var(--line); border-radius:8px;
 }
-#reverse .sm7 .rv-record strong { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
-#reverse .sm7 .sm-type { display:grid; place-items:center; flex:none; width:48px; height:48px; border-radius:8px; background:var(--soft); }
-#reverse .sm7 .sm-type svg { width:24px; height:24px; }
-#reverse .sm7 .rv-record .sm-state { margin:0; max-width:8em; white-space:normal; text-align:right; }
+#reverse .sm-nav { position:sticky; top:0; z-index:6; background:var(--bg); padding:4px 0 8px; margin-bottom:4px }
+#reverse .sm-nav .rv-bar { margin:0; flex-wrap:nowrap }
+#reverse .sm-nav .sm-back { margin-left:-8px; color:var(--ink); width:36px; height:36px }
+#reverse .sm-back svg { width:20px; height:20px }
+#reverse .sm-nav .sm-manage-toggle { color:var(--accent); font-weight:600 }
+#reverse .sm-manage { display:flex; align-items:center; gap:8px; margin-top:4px }
+#reverse .sm-manage small { flex:1; text-align:center }
+#reverse .sm-manage .sm-danger { color:#b6372b }
+[data-theme=dark] #reverse .sm-manage .sm-danger { color:#ffa294 }
+#reverse .sm7 .sm-history-row { padding:12px 8px; gap:8px; border-radius:8px; color:var(--ink); align-items:center; justify-content:flex-start }
+#reverse .sm7 .sm-history-row strong { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow:hidden; font-weight:600; font-size:14px; line-height:20px }
+#reverse .sm7 .sm-history-row small { display:block; font-size:12px; line-height:16px; color:var(--muted) }
+#reverse .sm7 .sm-history-row img,#reverse .sm7 .sm-type { display:grid; place-items:center; flex:none; width:40px; height:40px; border-radius:8px; background:var(--paper); color:var(--muted) }
+#reverse .sm7 .sm-type svg { width:20px; height:20px }
+#reverse .sm7 .sm-history-row .sm-state { flex:none; margin:0; max-width:6em; white-space:normal; text-align:right }
+#reverse .sm7 .sm-state:is([data-state=running],[data-state=queued]) { color:var(--accent) }
+#reverse .sm7 .sm-state[data-state=failed] { color:#b6372b }
+[data-theme=dark] #reverse .sm7 .sm-state[data-state=failed] { color:#ffa294 }
+#reverse .sm-check { flex:none; width:16px; height:16px; display:grid; place-items:center; border:1px solid var(--muted); border-radius:4px }
+#reverse .sm-check svg { width:14px; height:14px }
+#reverse .sm-history-row[aria-pressed=true] { background:var(--soft) }
+#reverse .sm-history-row[aria-pressed=true] .sm-check { background:var(--accent); color:var(--paper); border-color:var(--accent) }
+@media(max-width:340px){#reverse .sm7 .sm-history-row { padding-inline:0 } #reverse .sm7 .sm-history-row span small { white-space:normal }}
 #reverse .sm7 .rv-photo + .rv-field, #reverse .sm7 .rv-photo + h3 { margin-top:12px; }
 #reverse .sm7 details { margin-bottom:12px; }
 #reverse .sm7 summary, #reverse .sm7 .rv-term { cursor:pointer; padding:8px; border-radius:8px; }
@@ -19,7 +38,8 @@
 #reverse .sm7 small + .rv-actions { margin-top:12px; }
 #reverse .sm7 .ck-more { position:relative; margin:0 0 0 auto }
 #reverse .ck-more summary { list-style:none; font-size:20px; line-height:20px }
-#reverse .ck-more button { position:absolute; right:0; white-space:nowrap; background:var(--paper); box-shadow:var(--shadow); padding:12px }
+#reverse .ck-more>div { position:absolute; right:0; background:var(--paper); box-shadow:var(--shadow); padding:4px; border-radius:12px }
+#reverse .ck-more button { width:100%; white-space:nowrap; padding:8px 12px; justify-content:flex-start }
 #reverse .ck-title { display:flex; gap:12px; align-items:center; margin-bottom:8px }
 #reverse .ck-title h2 { margin:0; overflow-wrap:anywhere; font-size:18px; line-height:28px }
 #reverse .ck-thumb { position:relative; flex:none }

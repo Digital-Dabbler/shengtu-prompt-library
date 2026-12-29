@@ -21,16 +21,39 @@ export function createCollect(root,ctx,h){
  const form=root.querySelector('[data-form]'),results=root.querySelector('[data-pics]')
  const notice=root.querySelector('[data-feedback]')
  // 只跟踪最近一次提交，历史任务仍由原有轮询负责。不要把正文和配图留在通知中。
- let receipt,previous=''
+ let receipt,previous='',timer
  const pending=j=>j.state==='queued'||j.state==='running'
+ // 一份回执只有一个计时器；进度轮询不可反复推迟隐藏，也不碰下一次收录。
+ function expire(){
+  const target=receipt
+  if(!target||target.working||target.progressError||target.jobs.some(j=>!j.undone&&(pending(j)||j.state==='failed'))){
+   clearTimeout(timer);timer=undefined;return
+  }
+  if(timer!==undefined)return
+  timer=setTimeout(()=>{
+   timer=undefined
+   if(!active()||target!==receipt)return
+   if(notice.isConnected!==false&&notice.matches?.(':hover, :focus-within'))return expire()
+   receipt=null;drawFeedback()
+  },6000)
+  timer.unref?.()
+ }
+ function forget(ids){
+  const removed=new Set(typeof ids==='string'?[ids]:ids)
+  pics?.forget?.(removed)
+  if(!receipt?.jobs.some(j=>removed.has(j.id)))return
+  receipt=null;drawFeedback()
+ }
  const snapshot=({id,group,batch,savedId,state,added,reusedCount,error,undone})=>
   ({id,group,batch,savedId,state,added,reusedCount,error,undone})
  function report(jobs,auto,retained){
+  clearTimeout(timer);timer=undefined
   receipt={jobs:jobs.map(snapshot),auto,retained}
   drawFeedback()
  }
  function drawFeedback(){
   if(!notice||!active())return
+  expire()
   if(!receipt){notice.inert=false;notice.innerHTML=previous='';return}
   const {jobs,auto,retained,progressError,working}=receipt
   const saved=jobs.filter(j=>!j.undone),n=saved.length,first=saved[0]
@@ -309,9 +332,10 @@ export function createCollect(root,ctx,h){
   if(files.length){e.preventDefault();return upload(files,destination(e.target))}
  }
  function dispose(){
+  clearTimeout(timer);receipt=null
   disposed=true;pics?.dispose();cards.length=photos.length=0;compose='';root.innerHTML=''
   root.onclick=root.oninput=root.onkeydown=root.onchange=root.onpaste=null
   root.ondragover=root.ondragleave=root.ondrop=null
  }
- return {open,dispose,ingest,feedback}
+ return {open,dispose,ingest,feedback,forget}
 }

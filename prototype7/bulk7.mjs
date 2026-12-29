@@ -227,7 +227,6 @@ export function createBatch(root,ctx,h){
   return `${text?'批量提示词':'图片反推'} · ${list.length} ${text?'条':'张'}`
  }
  function records(jobs,single){
-  const expanded=new Set(Array.from(root.querySelectorAll?.('details[data-operations][open]')||[],el=>el.dataset.operations))
   const groups=new Map(),entries=[]
   for(const j of jobs){
    if(!j.group){entries.push(j);continue}
@@ -238,14 +237,7 @@ export function createBatch(root,ctx,h){
    if(!Array.isArray(list))return single(list)
    const {at,group:id,preview}=list[0]
    if(h.inlineHistory){
-    const records=list.sort((a,b)=>a.index-b.index).map(j=>{
-     if(!ready(j))return single(j)
-     const pick=`<input type="checkbox" name="bulkPick" data-group="${esc(id)}" value="${esc(j.id)}" aria-label="选择 ${esc(j.title||'图片')}"${selected.has(j.id)?' checked':''}>`
-     return `<div class="bu-pick">${pick}${single(j)}</div>`
-    }).join('')
-    const controls=groupControls(list,id)
-    const menu=controls?`<details data-operations="${esc(id)}"${expanded.has(id)?' open':''}><summary>本批操作</summary>${controls}</details>`:''
-    return `<section data-history-group="${esc(id)}">${records}${menu}</section>`
+    return `<section data-history-group="${esc(id)}">${list.sort((a,b)=>a.index-b.index).map(single).join('')}</section>`
    }
    const image=preview?`<img src="${esc(preview)}" loading="lazy" alt="">`:''
    const time=at?new Date(at).toLocaleString('zh-CN'):''
@@ -303,7 +295,7 @@ export function createBatch(root,ctx,h){
  }
  function click(action,id){
   switch(action){
-   case 'batchGroup':group=id;selected.clear();groupAuto=h.auto();return render('batch')
+   case 'batchGroup':group=id;selected.clear();groupAuto=h.auto();preferences.set(id,groupAuto);return render('batch')
    case 'bulkPhoto':return ctx.zoom(rows().find(j=>j.id===id).preview)
    case 'bulkView':return run(async active=>{const job=await api('get',{id});if(active())h.showJob(job)})
    case 'groupCollect':case 'groupRetry':case 'groupUndo':case 'groupCancel':return operate(action,h.inlineHistory?id:group)

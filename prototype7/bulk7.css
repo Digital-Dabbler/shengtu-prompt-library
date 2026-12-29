@@ -21,9 +21,4 @@
 #reverse .bu-pick .rv-record { flex:1; min-width:0; }
 #reverse .bu-options { flex-wrap:wrap; margin-bottom:8px; }
 #reverse .bu-options .sm-auto { margin:0; }
-#reverse [data-history-group] { padding:4px 0; border-bottom:1px solid var(--line); }
-#reverse [data-history-group] .rv-actions { justify-content:flex-end; margin:0 0 8px; }
-#reverse [data-history-group] details { margin:0; }
-#reverse [data-history-group] summary { width:fit-content; margin-left:auto; font-size:12px; line-height:16px; }
-#reverse [data-history-group]:not(:has(details[open])) .bu-pick input { display:none; }
-#reverse [data-history-group] .rv-actions button { flex:none; font-size:12px; line-height:16px; padding:4px 8px; }
+#reverse [data-history-group] { scroll-margin-top:88px; }

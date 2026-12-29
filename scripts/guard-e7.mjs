@@ -17,7 +17,7 @@ const groups={
 export const codeFiles=new Set(Object.entries(groups).flatMap(([dir,list])=>list.split(' ').map(name=>dir+'/'+name)))
 export const safeFiles=new Set([...codeFiles,'.gitignore','.gitattributes','.githooks/pre-commit','README.md','AGENTS.md','docs/维护说明.md',
  '启动词库服务.bat','重启词库服务.bat','设置开机自动启动.bat','取消开机自动启动.bat',
-  ...['e7-backup','e7-client','e7-invite','e7-invite-ui','e7-release','e7-site','e7-supervisor','project','chat8a','copy8a'].map(name=>'tests/'+name+'.test.mjs')])
+  ...['e7-backup','e7-client','e7-invite','e7-invite-ui','e7-release','e7-site','e7-supervisor','project','chat8a','copy8a','history8b','receipt8b'].map(name=>'tests/'+name+'.test.mjs')])
 export function checkContent(name,bytes){
  if(!safeFiles.has(name))throw Error('文件不在纯代码清单内')
  if(bytes.length>2*1024**2||bytes.includes(0))throw Error('拒绝二进制或超大文件：'+name)
