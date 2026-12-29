@@ -57,19 +57,13 @@
 #reverse .ck-section h3 { display:flex; align-items:center; gap:8px; margin:0 0 4px; font-size:12px; line-height:20px; color:var(--accent) }
 #reverse .ck-section h3::after { content:''; height:1px; flex:1; background:var(--line) }
 #reverse .ck-list { margin:0; padding:0; list-style:none }
-#reverse .sm7 .ck-list li { display:flex; align-items:center; min-height:40px; padding:0 4px 0 8px; gap:8px; font-size:14px; line-height:20px; border-radius:8px }
+#reverse .sm7 .ck-list li { display:flex; align-items:center; padding:0 8px; font-size:14px; line-height:20px; border-radius:8px }
 #reverse .ck-list li:nth-child(odd) { background:var(--paper) }
 #reverse .sm7 .ck-list li:is(:hover,:focus-within) { background:var(--soft) }
-#reverse .sm7 .ck-list button { margin-left:auto; flex:0 0 36px; height:36px; padding:8px; color:var(--muted) }
-#reverse .sm7 .ck-list button:is(:hover,:focus-visible) { color:var(--accent); background:var(--paper) }
+#reverse .ck-history-text p { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; line-height:24px }
 #reverse .sm7 .ck-name { flex:1; min-width:0; position:relative; padding:8px 0; overflow-wrap:anywhere }
 #reverse .ck-name [role=tooltip] { display:none; pointer-events:none; position:absolute; top:100%; left:0; width:100%; padding:12px; max-height:32vh; overflow:hidden; background:var(--ink); color:var(--paper); border-radius:8px; box-shadow:var(--shadow); z-index:3 }
 #reverse .ck-name:is(:hover,:focus-visible) [role=tooltip] { display:block }
 #reverse .ck-name.ck-up [role=tooltip] { top:auto; bottom:100% }
 #reverse .ck-name small { display:block; color:inherit; margin-top:4px }
-#reverse .ck-list .ck-removed { color:var(--muted) }
-#reverse .ck-removed .ck-word { text-decoration:line-through }
-#reverse .ck-removed>small { flex:none }
 #reverse .sm-manage { flex-wrap:wrap }
-#reverse .sm7 .ck-list .ck-removed button { color:var(--accent); background:var(--soft) }
-#reverse .ck-removed button svg { transform:scaleX(-1) }
