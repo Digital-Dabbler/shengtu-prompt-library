@@ -5,7 +5,8 @@ import {renderMarkdown} from './markdown713.mjs'
 const fresh=()=>({text:'',steer:'',items:[],images:[],files:[]})
 const picker=`<input type="file" hidden multiple accept="${accept}">`
 const parseInfo='选择 Office 或 PDF 后，原件会传到当前词库服务所在的电脑，只在内存中解析文字，不保存原件，也不调用模型。'
-const hint='发送给小库 · 可能产生模型费用 · Ctrl + Enter'
+const keys='Ctrl + Enter 或 Shift + Enter 换行'
+const hint=`Enter 发送给小库 · ${keys} · 可能产生模型费用`
 const toolPhrases={
  search:['正在翻词库，找找灵感…','刚查过词库'],library:['正在查词库里的记录…','刚查过词库记录'],
  details:['正在细看素材…','刚看过素材详情'],similar:['正在找风格相近的素材…','刚查过相似素材'],
@@ -287,7 +288,8 @@ export function mountChat(root,ctx){
   return shape?`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape}</svg>`:icon(name)
  }
  function glyph(action,label,name,disabled=false,i=0){
-  return `<button type="button" data-chat="${action}" data-i="${i}" aria-label="${label}" title="${label}" ${disabled?'disabled':''}>${mark(name)}</button>`
+  const title=action==='steer'?`Enter 追加要求 · ${keys}`:label
+  return `<button type="button" data-chat="${action}" data-i="${i}" aria-label="${label}" title="${title}" ${disabled?'disabled':''}>${mark(name)}</button>`
  }
  function more(label,content){
   return `<details class="ch-more"><summary aria-label="${label}" title="${label}">${mark('more')}</summary><div>${content}</div></details>`
@@ -548,7 +550,8 @@ export function mountChat(root,ctx){
   e.preventDefault();e.stopPropagation?.();return attach([...files])
  }
  root.onkeydown=e=>{
-  if(e.isComposing)return
+  if(e.isComposing||e.keyCode===229||e.defaultPrevented)return
+  if(e.key==='Enter'&&e.repeat){e.preventDefault();return}
   if(question){if(e.key==='Escape'){e.preventDefault();return act({chat:'dismissNotice'})}return}
   if(e.target.name==='chatTitle'){
    if(e.key==='Enter'){e.preventDefault();return saveTitle(e.target.value)}
@@ -561,7 +564,16 @@ export function mountChat(root,ctx){
    if(menu){menu.open=false;menu.querySelector('summary').focus();return}
    return act({chat:'min'})
   }
-  if(e.key==='Enter'&&e.ctrlKey&&e.target.name==='text'){e.preventDefault();return act({chat:steering()?'steer':'send'})}
+  if(e.key==='Enter'&&e.target.name==='text'&&!e.altKey&&!e.metaKey){
+   e.preventDefault()
+   const field=e.target
+   if(field.disabled||field.readOnly||busy)return
+   if(e.ctrlKey||e.shiftKey){
+    field.setRangeText('\n',field.selectionStart,field.selectionEnd,'end')
+    root.oninput({target:field});return
+   }
+   return act({chat:steering()?'steer':'send'})
+  }
  }
  root.onclick=e=>{
   for(const menu of root.querySelectorAll?.('.ch-more[open]')||[])if(!menu.contains(e.target))menu.open=false

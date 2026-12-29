@@ -248,9 +248,28 @@ test('点击图标显式展开会重新同步最新消息，临时点击恢复�
  assert.match(ui.root.innerHTML,/其他窗口的新回复/)
 })
 
+test('Ctrl 或 Shift 加回车在选区处换行并同步草稿，不发送',async()=>{
+ const ui=mount();await ui.click('open')
+ ui.input.setRangeText=function(text,start,end,mode){assert.equal(mode,'end');this.value=this.value.slice(0,start)+text+this.value.slice(end);this.setSelectionRange(start+1,start+1)}
+ for(const modifier of ['ctrlKey','shiftKey']){
+  ui.text('甲乙丙');ui.input.setSelectionRange(1,2);let prevented=false
+  ui.root.onkeydown({key:'Enter',[modifier]:true,target:ui.input,preventDefault(){prevented=true}})
+  assert.ok(prevented);assert.equal(ui.input.value,'甲\n丙');assert.equal(ui.input.selectionStart,2)
+  ui.outside();assert.match(ui.root.innerHTML,/甲\n丙/);await ui.click()
+ }
+ assert.deepEqual(ui.requests.map(r=>r.action),['list'])
+})
+test('中文选词、长按和手改正文不触发发送',async()=>{
+ const ui=mount();await ui.click('open');ui.text('选词中')
+ for(const extra of [{isComposing:true},{keyCode:229},{repeat:true},{target:{name:'edit'}}]){
+  ui.root.onkeydown({key:'Enter',target:ui.input,preventDefault(){},...extra})
+  assert.doesNotMatch(ui.root.innerHTML,/confirmNotice/)
+ }
+ assert.equal(ui.requests.length,1)
+})
 test('临时折叠后键盘发送和再次点击都不继承失效的暂停状态',async()=>{
  const ui=mount([reply]);await ui.click('open');ui.text('发送一次');ui.outside()
- const sending=ui.root.onkeydown({key:'Enter',ctrlKey:true,target:ui.input,preventDefault(){}});await ui.click('confirmNotice');await sending
+ const sending=ui.root.onkeydown({key:'Enter',target:ui.input,preventDefault(){}});await ui.click('confirmNotice');await sending
  assert.equal(ui.requests.filter(x=>x.action==='send').length,1);assert.equal(ui.root.dataset.mode,'focus')
  await ui.click('quick');await ui.click();assert.equal(ui.root.dataset.mode,'quick')
 })
