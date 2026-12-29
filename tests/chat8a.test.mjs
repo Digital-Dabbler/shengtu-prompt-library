@@ -31,6 +31,60 @@ function mount(messages=[]){
   text(value){input.value=value;root.oninput({target:input})}}
 }
 
+test('计时从确认发送开始，等待时不猜测模型动作，完成后显示本轮用时',async t=>{
+ t.mock.timers.enable({apis:['setTimeout','setInterval','Date'],now:1000})
+ const ui=mount(),status={};const query=ui.root.querySelector;ui.root.querySelector=q=>q==='[data-elapsed]'?status:query(q)
+ let n=0
+ ui.ctx.api=async req=>{n++;const running=req.action==='send';const session={id:'s',messages:n===1?[]:running?[{role:'user',text:'主题'}]:[reply],running};return {session,sessions:[session],enabled:true}}
+ await ui.click('open');ui.text('主题');const sending=ui.click('send');t.mock.timers.tick(10000)
+ await ui.click('confirmNotice');await sending;t.mock.timers.tick(1000);assert.match(status.textContent,/已用 1 秒/)
+ t.mock.timers.tick(500);await new Promise(r=>setImmediate(r));assert.match(ui.root.innerHTML,/用时 2 秒/);assert.doesNotMatch(ui.root.innerHTML,/思考中/)
+ ui.dock.reset()
+})
+test('思考状态在消息尾部，警告在输入框外，关闭不发请求',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const ui=mount();ui.ctx.api=async()=>({session:{id:'s',running:true,messages:[{role:'user',text:'第一条'}]},sessions:[],privacy:{native:true},enabled:true})
+ await ui.click('open');assert.match(ui.root.innerHTML,/第一条[\s\S]*思考中[\s\S]*dk-composer/)
+ assert.doesNotMatch(ui.root.innerHTML,/生成中，停止后|>停止<|>追加</)
+ ui.ctx.api=async()=>{throw Error('无法连接')};await ui.click('stop')
+ assert.match(ui.root.innerHTML,/ch-notice[\s\S]*无法连接[\s\S]*dk-composer/)
+ assert.doesNotMatch(ui.root.innerHTML,/思考中/);await ui.click('dismissNotice');assert.doesNotMatch(ui.root.innerHTML,/无法连接/)
+ assert.match(ui.root.innerHTML,/重新读取会话/);ui.ctx.api=async req=>{assert.equal(req.action,'list');return {sessions:[],session:null,enabled:true}}
+ await ui.click('refreshChat');assert.doesNotMatch(ui.root.innerHTML,/进度暂时未知/)
+ ui.dock.reset()
+})
+test('费用提示与删除在输入区上方确认，取消或折叠不执行，确认只发送一次',async()=>{
+ const ui=mount();ui.ctx.confirm=assert.fail;const calls=[]
+ ui.ctx.api=async req=>{calls.push(req.action);return {session:{id:'s',title:'示例',messages:[]},sessions:[],privacy:{native:true,model:'demo',provider:'local'},enabled:true}}
+ await ui.click('open');ui.text('一段文字');const first=ui.click('send')
+ assert.match(ui.root.innerHTML,/模型费用[\s\S]*dk-composer/);assert.deepEqual(calls,['list'])
+ await ui.click('dismissNotice');await first;assert.match(ui.root.innerHTML,/一段文字/)
+ const second=ui.click('send');await ui.click('confirmNotice');await second
+ assert.deepEqual(calls,['list','send']);const deletion=ui.click('deleteSession');assert.match(ui.root.innerHTML,/确认删除/)
+ ui.outside();await deletion;assert.deepEqual(calls,['list','send'])
+})
+test('写库提案先在本页核对，取消不执行，确认只提交一次',async()=>{
+ const ui=mount([{...reply,proposal:{action:'save',kind:'prompt',title:'标题',text:'<原文>'}}]);ui.ctx.confirm=assert.fail
+ await ui.click('open');const cancelled=ui.click('approve');assert.match(ui.root.innerHTML,/确认新增/);assert.doesNotMatch(ui.root.innerHTML,/<原文>/)
+ await ui.click('dismissNotice');await cancelled;assert.equal(ui.requests.length,1)
+ const approval=ui.click('approve');await ui.click('confirmNotice');await approval
+ assert.equal(ui.requests.filter(r=>r.action==='approve').length,1)
+})
+test('核对批量提案期间锁定勾选，提交与核对内容一致',async()=>{
+ const ui=mount([{...reply,proposal:{action:'batch',items:[{action:'save',kind:'prompt',title:'标题',text:'内容'}]}}]);await ui.click('open')
+ const pending=ui.click('approve');assert.match(ui.root.innerHTML,/name="proposalItem"[^>]*disabled/)
+ await ui.click('confirmNotice');await pending;assert.deepEqual(ui.requests.at(-1).selected,[0])
+})
+test('关闭一条警告不会让其他会话的相同错误消失',async()=>{
+ const ui=mount();let id='one';ui.ctx.api=async()=>({session:{id,error:'请检查配置',messages:[]},sessions:[],enabled:true})
+ await ui.click('open');await ui.click('dismissNotice');assert.doesNotMatch(ui.root.innerHTML,/请检查配置/)
+ id='two';await ui.click('new');assert.match(ui.root.innerHTML,/请检查配置/)
+})
+test('回复操作使用紧凑图标，反馈仅在当前面板标记',async()=>{
+ const ui=mount([reply]);await ui.click('open');assert.match(ui.root.innerHTML,/aria-label="有帮助"/)
+ await ui.click('like');assert.match(ui.root.innerHTML,/data-chat="like"[^>]*aria-pressed="true"/)
+ await ui.click('dislike');assert.match(ui.root.innerHTML,/data-chat="like"[^>]*aria-pressed="false"/);assert.equal(ui.requests.length,1)
+})
 test('空会话显示账号与本地建议，点击只填写，草稿不被覆盖',async()=>{
  const ui=mount();ui.ctx.context=()=>({user:0,accounts:['示例用户']})
  await ui.click('open');assert.match(ui.root.innerHTML,/你好，示例用户/)
@@ -137,20 +191,20 @@ test('点击图标显式展开会重新同步最新消息，临时点击恢复�
 
 test('临时折叠后键盘发送和再次点击都不继承失效的暂停状态',async()=>{
  const ui=mount([reply]);await ui.click('open');ui.text('发送一次');ui.outside()
- await ui.root.onkeydown({key:'Enter',ctrlKey:true,target:ui.input,preventDefault(){}})
+ const sending=ui.root.onkeydown({key:'Enter',ctrlKey:true,target:ui.input,preventDefault(){}});await ui.click('confirmNotice');await sending
  assert.equal(ui.requests.filter(x=>x.action==='send').length,1);assert.equal(ui.root.dataset.mode,'focus')
  await ui.click('quick');await ui.click();assert.equal(ui.root.dataset.mode,'quick')
 })
 test('小库复制传递本次触发按钮；临时折叠时点击发送不被恢复动作吞掉',async()=>{
  const ui=mount([reply]);await ui.click('open');await ui.click('copy')
  assert.equal(ui.copies[0][0],reply.text);assert.equal(ui.copies[0][1].dataset.chat,'copy')
- ui.text('发送这句');ui.outside();await ui.click('send');assert.equal(ui.requests.filter(x=>x.action==='send').length,1)
+ ui.text('发送这句');ui.outside();const sending=ui.click('send');await ui.click('confirmNotice');await sending;assert.equal(ui.requests.filter(x=>x.action==='send').length,1)
  assert.equal(ui.root.dataset.mode,'focus');assert.match(ui.root.innerHTML,/发送这句/)
 })
 test('点击离开后回复到达不抢焦点，回到输入栏显示新回复，重置后不继承旧状态',async()=>{
  const ui=mount([reply]);await ui.click('open');ui.text('草稿')
  const gate=Promise.withResolvers();ui.ctx.api=()=>gate.promise
- const pending=ui.click('send');ui.outside();assert.equal(ui.root.dataset.mode,'mini')
+ const pending=ui.click('send');await ui.click('confirmNotice');ui.outside();assert.equal(ui.root.dataset.mode,'mini')
  gate.resolve({session:{id:'s',messages:[{...reply,text:'新回复'}]},sessions:[],enabled:true});await pending
  assert.equal(ui.root.dataset.mode,'mini');await ui.click();assert.match(ui.root.innerHTML,/新回复/)
  ui.outside();ui.dock.reset();await ui.click();assert.equal(ui.root.dataset.mode,'mini')

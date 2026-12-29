@@ -31,8 +31,47 @@ export function mountChat(root,ctx){
  let parseAccepted=false,paused,ideas,offers=[]
  let browsing=false,editingTitle=false,canRename=false,readingTop=0
  let session,sessions,enabled,draft,mode,busy,error,timer,serial=0,privacy,accepted
+ let notice,question,clock,started,phase='',observed=false,dismissed
+ const durations=new Map(),votes=new Map()
+ const elapsed=()=>Math.max(0,Math.round((Date.now()-started)/1000))
+ const duration=n=>n<60?`${n} 秒`:`${Math.floor(n/60)} 分 ${n%60} 秒`
+ function progress(){
+  const sec=elapsed(),text=phase==='wait'?(sec<12?'思考中…':sec<30?'小库还在琢磨呢…':'这次有点慢，还在等回复…'):phase
+  return `${text} · ${observed?'已等':'已用'} ${duration(sec)}`
+ }
+ function track(label,late=false){
+  if(started==null){started=Date.now();observed=late}
+  phase=label
+ }
+ function finishClock(){clearInterval(clock);clock=started=undefined;phase='';observed=false}
+ function ask(title,body,label){
+  if(question)return Promise.resolve(false)
+  const epoch=ctx.epoch(),ticket=serial
+  return new Promise(resolve=>{
+   question={title,body,label,finish:yes=>resolve(yes&&epoch===ctx.epoch()&&ticket===serial)}
+   draw();root.querySelector('[data-chat=dismissNotice]')?.focus({preventScroll:true})
+  })
+ }
+ function answer(yes){
+  const pending=question;question=null
+  if(pending)pending.finish(yes)
+ }
+ function inform(body,title='小提示'){
+  if(question)return
+  notice={title,body}
+  const slot=root.querySelector('.ch-notices')
+  if(slot)slot.innerHTML=card();else draw()
+ }
+ function card(){
+  const warning=error||(!session?.running&&session!==dismissed&&session?.error)
+  const item=question||notice||(warning&&{title:'需要留意',body:warning})
+  if(!item)return session?.running&&!phase?`<div class="ch-recheck">进度暂时未知${button('refreshChat','重新读取会话')}</div>`:''
+  const warn=!question&&!notice
+  return `<section class="ch-notice${warn?' ch-warning':''}" role="${warn?'alert':'status'}">${mark('info')}<div><strong>${esc(item.title)}</strong><p tabindex="0">${esc(item.body)}</p>${question?`<div class="ch-decisions">${button('dismissNotice','取消')}${button('confirmNotice',esc(item.label))}</div>`:warn&&error?button('refreshChat','重新读取会话'):''}</div>${question?'':glyph('dismissNotice','关闭提示','close')}</section>`
+ }
  root.dataset.chat78=''
  function reset(){
+  answer(false);finishClock();notice=dismissed=null;durations.clear();votes.clear()
   browsing=editingTitle=canRename=false;readingTop=0
   ideas=openingIdeas();offers=[]
   clearTimeout(timer);serial++;drafts.clear();draft=fresh();session=null;sessions=[];enabled=null
@@ -41,6 +80,7 @@ export function mountChat(root,ctx){
  const hasMessages=()=>!!session?.messages?.length
  // 点击外部临时折叠，显式收起则不记录。恢复本地视图，不发起聊天或重载会话。
  function collapseChat(){
+  if(question)answer(false)
   if(mode==='mini'||root.ownerDocument?.querySelector?.('dialog[open]'))return
   editingTitle=false
   const log=root.querySelector('.dk-log'),input=root.querySelector('textarea')
@@ -70,12 +110,12 @@ export function mountChat(root,ctx){
  function has(id){return draft.items.some(x=>x.id===id)}
  function filesReady(){
   if(!draft.files.some(f=>!!(f.data||f.book)!==(privacy?.native===true)))return true
-  ctx.toast('附件处理方式已变更，请移除文件后重新添加。');return false
+  inform('附件处理方式已变更，请移除文件后重新添加。');return false
  }
  function add({id,title}){
   if(!id||has(id))return false
-  if(busy||steering()){ctx.toast('小库正在处理，请稍后再添加。');return false}
-  if(draft.items.length>=10){ctx.toast('一次最多引用 10 项素材。');return false}
+  if(busy||steering()||question){inform('小库正在处理，请稍后再添加。');return false}
+  if(draft.items.length>=10){inform('一次最多引用 10 项素材。');return false}
   draft.items.push({id,title})
   draw();ctx.changed();return true
  }
@@ -124,9 +164,9 @@ export function mountChat(root,ctx){
   if(batch&&!p.selected.length)return
   const body=batch?p.selected.map(j=>`${j+1}. ${p.rows[j].title}\n${p.rows[j].body}`).join('\n\n'):p.body
   try{
-   const ok=await ctx.confirm(batch?`执行所选 ${p.selected.length} 项变更？`:p.title+'？',body,batch?'确认执行':`确认${p.verb}`)
+   const ok=await ask(batch?`执行所选 ${p.selected.length} 项变更？`:p.title+'？',body,batch?'确认执行':`确认${p.verb}`)
    if(ok&&epoch===ctx.epoch()&&ticket===serial)return run('approve',{...current(),messageId:m.id,...batch&&{selected:p.selected}})
-  }catch{if(ticket===serial&&epoch===ctx.epoch())ctx.toast('无法打开确认窗口，请重试。')}
+  }catch{if(ticket===serial&&epoch===ctx.epoch())inform('未能显示确认信息，请重试。')}
  }
  function attachments(row,turn=''){
   const {images=[],files=[]}=row,open=expanded.has(row)
@@ -170,16 +210,16 @@ export function mountChat(root,ctx){
   const key=ctx.chatAccount&&`swc:chat-parse:${ctx.chatAccount}`
   if(key)try{parseAccepted=localStorage.getItem(key)==='1'||parseAccepted}catch{}
   if(parseAccepted)return true
-  if(!await ctx.confirm('解析文档？',parseInfo+'发送后，文件名和解析文字会存入会话历史并供模型使用。','继续解析')||!active())return false
+  if(!await ask('解析文档？',parseInfo+'发送后，文件名和解析文字会存入会话历史并供模型使用。','继续解析')||!active())return false
   parseAccepted=true
   if(key)try{localStorage.setItem(key,'1')}catch{}
   return true
  }
  async function attach(files){
-  if(!files.length)return
-  if(busy||session?.running||draft.edit)return ctx.toast('请等处理或手改结束后再添加附件。')
+  if(!files.length||question)return
+  if(busy||session?.running||draft.edit)return inform('请等处理或手改结束后再添加附件。')
   const ticket=++serial,epoch=ctx.epoch(),active=()=>ticket===serial&&epoch===ctx.epoch()
-  busy=true;draw()
+  busy=true;track('正在整理附件');draw()
   try{
    if(ctx.live&&enabled===null&&!privacy){
     const info=await ctx.api({op:'chat',action:'privacy'})
@@ -190,11 +230,11 @@ export function mountChat(root,ctx){
    const next=await readAttachments(files,draft,{active,api:ctx.api,privacy,confirmParse:()=>confirmParse(active)})
    if(!next||!active())return
    Object.assign(draft,next)
-  }catch(e){if(active()&&!e.stale)ctx.toast('本次未添加：'+e.message)}
-  finally{if(active()){busy=false;draw()}}
+  }catch(e){if(active()&&!e.stale)inform('本次未添加：'+e.message)}
+  finally{if(active()){busy=false;finishClock();draw()}}
  }
  function turn(m,i){
-  const locked=busy||session.running||!!draft.edit
+  const locked=busy||session.running||!!draft.edit||!!question
   const retry=glyph('retry','重新生成','retry',locked,i)
   const parent=session.messages.findIndex(x=>x.id===m.parentId)
   const from=parent<0||parent===i-1?'':`<small class="ch-parent">接第 ${parent+1} 条</small>`
@@ -204,7 +244,10 @@ export function mountChat(root,ctx){
   if(m.role==='user')return `<div class="dk-brief" aria-label="第 ${i+1} 条">${from}<p>${esc(m.text)}</p>${refs}${attachments(m,i)}${note}
    ${!session.running&&i===session.messages.length-1?retry:''}</div>`
   return `<article class="dk-turn" aria-label="第 ${i+1} 条">${from}${renderMarkdown(m.text,codes)}${refs}${note}
-   <div class="dk-line ch-actions">${glyph('copy','复制回复','copy',false,i)}${retry}${glyph('edit','手动编辑','edit',locked,i)}${more('更多回复操作',button('branch','从这里继续',i,locked))}</div>${proposal(m,i,locked)}</article>`
+   <div class="dk-line ch-actions">${glyph('copy','复制回复','copy',false,i)}${vote('like','有帮助',m.id,i)}${vote('dislike','没帮助',m.id,i)}${retry}${glyph('edit','手动编辑','edit',locked,i)}${more('更多回复操作',button('branch','从这里继续',i,locked))}${durations.has(m.id)?`<small>用时 ${duration(durations.get(m.id))}</small>`:''}</div>${proposal(m,i,locked)}</article>`
+ }
+ function vote(action,label,id,i){
+  return `<button data-chat="${action}" data-i="${i}" aria-label="${label}" aria-pressed="${votes.get(id)===action}" title="${label}（仅本页标记）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M7 10H3v11h4zm0 0 5-7c2 0 3 1 2 5l-.3 1H20q2 0 1.4 2.5L19 19q-.5 2-3 2H7Z"/></svg></button>`
  }
  function steering(){return privacy?.native===true&&session?.running}
  // 尚未查询能力时不能先截断草稿；明确为旧模式后才使用旧限制。
@@ -213,7 +256,7 @@ export function mountChat(root,ctx){
   return `<textarea name="text" rows="1" aria-label="追加要求" placeholder="追加要求，仅文字" ${busy?'disabled':''}>\n${esc(draft.steer)}</textarea>`
  }
  function composer(items,locked){
-  if(steering())return `${steerInput()}<div class="dk-line">${button('stop','停止',0,busy)}${button('steer','追加',0,busy)}</div>`
+  if(steering())return `${steerInput()}<div class="dk-line ch-tools">${glyph('steer','追加要求','up',busy)}${glyph('stop','停止生成','stop',busy)}</div>`
   if(draft.edit&&!session?.running)return `<strong>手改为新版本，原回复保留</strong>
    <textarea name="edit" rows="6"${textLimit()} aria-label="手改正文" ${locked?'disabled':''}>\n${esc(draft.edit.text)}</textarea>
    <div class="dk-line">${button('cancel','取消')}${button('apply','保留新版',0,locked)}</div>`
@@ -261,7 +304,7 @@ export function mountChat(root,ctx){
  async function saveTitle(value){
   if(!editingTitle||busy)return
   const title=value.trim()
-  if(!title||[...title].length>80)return ctx.toast('标题需要 1 至 80 个字')
+  if(!title||[...title].length>80)return inform('标题需要 1 至 80 个字')
   editingTitle=false
   if(title===session.title){delete draft.pendingTitle;return redrawTitle()}
   const top=root.querySelector('.dk-log')?.scrollTop,id=session.id,original=draft
@@ -302,29 +345,35 @@ export function mountChat(root,ctx){
   }).observe(root)
  }
  function draw(){
+  clearInterval(clock)
   render()
+  if(phase&&!question&&!error&&mode!=='mini'&&!browsing){
+   clock=setInterval(()=>{const el=root.querySelector('[data-elapsed]');if(el)el.textContent=progress()},1000)
+   clock.unref?.()
+  }
   fitInput(root.querySelector('textarea'))
   const log=root.querySelector('.dk-log');if(log)log.scrollTop=hasMessages()?log.scrollHeight:0
  }
  function render(){
    codes.length=0
    root.dataset.mode=mode
-   const full=mode==='focus',locked=busy||session?.running
+   const full=mode==='focus',locked=busy||session?.running||!!question
+   const notices=`<div class="ch-notices">${card()}</div>`
    const work=root.ownerDocument?.getElementById('work')
    if(work)work.inert=full
     if(mode==='mini'){
      if(steering()){
-      root.innerHTML=`<div class="dk-mini">${steerInput()}${glyph('steer','追加要求','up',busy)}${glyph('stop','停止生成','stop',busy)}${glyph('open','展开小库','expand')}</div>${error?`<small role="status">${esc(error)}</small>`:''}`
+      root.innerHTML=notices+`<div class="dk-mini">${steerInput()}${glyph('steer','追加要求','up',busy)}${glyph('stop','停止生成','stop',busy)}${glyph('open','展开小库','expand')}</div>`
       return
      }
     const count=draft.items.length+draft.images.length+draft.files.length
-    root.innerHTML=`<div class="dk-mini">
+    root.innerHTML=notices+`<div class="dk-mini">
      ${glyph('attach','添加图片或文件，也可拖入或粘贴','plus',locked||draft.edit)}${picker}
       <textarea name="text" rows="1"${textLimit()} aria-label="发送给小库" placeholder="有什么想法，告诉小库…" ${locked?(paused?'readonly':'disabled'):''}>\n${esc(draft.text)}</textarea>
       ${count||draft.edit||draft.parentId?button('draft',draft.edit?'手改':count?`${count} 项`:'分支'):''}
       ${session?.running?glyph('stop','停止生成','stop',busy):glyph('send',hint,'up',busy||draft.edit)}
      ${glyph('open','展开小库','expand')}</div>
-      ${error?`<small role="status">${esc(error)}</small>`:''}`
+      `
     return
    }
   const items=draft.items.map((x,i)=>button('remove',`<span>${esc(x.title)}</span>${icon('close')}`,i,busy)).join('')
@@ -333,11 +382,12 @@ export function mountChat(root,ctx){
   const header=`<div class="dk-head dk-line">${icon('spark')}<strong>小库</strong>
    ${full?`${glyph('info','能力、隐私与费用','info')}${glyph('new','新对话','plus',locked)}${hasMessages()?glyph('quick','切换到快捷对话','contract'):glyph('min','缩回迷你输入框','contract')}`:`<small>${draft.items.length?`已选 ${draft.items.length} 项`:'快捷对话'}</small>${glyph('open','完整展开','expand')}`}</div>
    `
-  if(full&&browsing){root.innerHTML=header+historyPage();return}
+  if(full&&browsing){root.innerHTML=header+historyPage()+notices;return}
+  const waiting=phase&&!question&&!error?`<div class="ch-wait" role="status">${icon('spark')}<span data-elapsed>${esc(progress())}</span></div>`:''
   root.innerHTML=header+`${full?titleBar(locked):''}
-    ${messages.length||full?`<div class="dk-log${messages.length?'':' ch-empty'}" role="log" tabindex="0">${messages.slice(start).map((m,i)=>turn(m,start+i)).join('')||welcome()}</div>`:''}
-   <div class="dk-composer">
-    <small role="status">${esc(error||(busy?'正在处理…':session?.running?'生成中，停止后可切换会话。':session?.error))}${error?button('open','刷新会话'):''}</small>
+    ${messages.length||full||waiting?`<div class="dk-log${messages.length||waiting?'':' ch-empty'}" role="log" tabindex="0">${messages.slice(start).map((m,i)=>turn(m,start+i)).join('')||(!waiting?welcome():'')}${waiting}</div>`:''}
+    ${notices}
+    <div class="dk-composer">
     ${composer(items,locked)}
    </div><div class="ch-peek" popover="manual" role="tooltip"></div>`
  }
@@ -346,10 +396,10 @@ export function mountChat(root,ctx){
   if(busy)return
   clearTimeout(timer)
   const ticket=++serial,epoch=ctx.epoch(),active=()=>ticket===serial&&ctx.epoch()===epoch
-  if(!poll){busy=true;error='';draw()}
+   if(!poll){busy=true;error='';notice=null;draw()}
   try{
    if(action==='deleteSession'){
-    const ok=await ctx.confirm('删除会话？',`将删除「${session.title}」的聊天记录、附件和未发送草稿，无法撤销。`,'确认删除')
+    const ok=await ask('删除会话？',`将删除「${session.title}」的聊天记录、附件和未发送草稿，无法撤销。`,'确认删除')
     if(!ok||!active())return
    }
    if(action==='send'||action==='retry'||action==='steer'){
@@ -357,16 +407,19 @@ export function mountChat(root,ctx){
     const key=ctx.chatAccount&&`swc:chat-notice:${privacy?.native===true?'native:':''}${ctx.chatAccount}`
     if(key)try{accepted=localStorage.getItem(key)??accepted}catch{}
     if(accepted!==notice){
-     const ok=await ctx.confirm('关于小库助手',policy({enabled,privacy},true),'知道了，继续')
+     const ok=await ask('关于模型费用',policy({enabled,privacy},true),'同意并继续')
      if(!active()||!ok)return
      accepted=notice
      if(key)try{localStorage.setItem(key,notice)}catch{}
     }
     if(privacy)args.notice=notice
    }
+   if(['send','retry'].includes(action)){track(action==='retry'?'正在重新生成':'正在发送消息');draw()}
    if(action==='send'&&privacy?.native&&args.files){
+    if(args.files.some(f=>f.book)){track('正在上传表格');draw()}
     args.files=await uploadBooks(args.files,body=>{if(!active())throw Error('发送已取消');return ctx.api(body)})
     if(!active())return
+    track('正在发送消息');draw()
    }
    const request={op:'chat',action,...args}
    if(action==='switchModel'&&!session){
@@ -380,8 +433,10 @@ export function mountChat(root,ctx){
    if(!active())return
    if(result.confirmBatch){
     const {images,groups,maxCalls,token}=result.confirmBatch
-    const ok=await ctx.confirm('分批分析图片？',`共 ${images} 张图，将分 ${groups} 组分析并汇总，最多调用模型 ${maxCalls} 次，可能产生额外费用。`,'同意并继续')
+    finishClock()
+    const ok=await ask('分批分析图片？',`共 ${images} 张图，将分 ${groups} 组分析并汇总，最多调用模型 ${maxCalls} 次，可能产生额外费用。`,'同意并继续')
     if(!ok||!active())return
+    track('正在提交图片');draw()
     result=await ctx.api({...request,batchToken:token})
     if(result.confirmBatch)throw Error('分批确认已失效，请重新发送。')
    }
@@ -390,7 +445,7 @@ export function mountChat(root,ctx){
    if(action==='steer')draft.steer=''
    if(draft.steer&&!result.session?.running){
     draft.text=[draft.text,draft.steer].filter(Boolean).join('\n');draft.steer=''
-    ctx.toast('生成已结束，未发送的追加要求已放回草稿。')
+    inform('生成已结束，未发送的追加要求已放回草稿。')
    }
    if(action==='edit'||action==='retry'){delete draft.edit;delete draft.parentId}
    if(action==='deleteSession')drafts.delete(session.id)
@@ -398,6 +453,12 @@ export function mountChat(root,ctx){
    if(session?.id!==result.session?.id&&session)draft=drafts.get(result.session?.id)||fresh()
      ;({session,sessions,enabled,privacy}=result)
     canRename=result.canRename===true
+    if(session?.running)track('wait',started==null)
+    else if(started!=null){
+     const last=session?.messages?.at(-1)
+     if(!observed&&action!=='stop'&&!session?.error&&last?.role==='assistant')durations.set(last.id,elapsed())
+     finishClock()
+    }
    if(!poll)ctx.changed()
    if(action==='approve'||action==='reject')draft.excluded?.delete(args.messageId)
    if(action==='approve'||action==='undoApproved'){
@@ -405,14 +466,14 @@ export function mountChat(root,ctx){
     if(!active())return
     if(action==='approve'&&result.approvedBatch){
      ctx.approvalFeedback?.show('已执行所选变更',{batch:result.approvedBatch},()=>{
-      if(session?.id!==args.sessionId||busy||session.running||draft.edit)return ctx.toast('请回到原会话，等处理结束后在批准卡上撤销。')
+      if(session?.id!==args.sessionId||busy||session.running||draft.edit)return inform('请回到原会话，等处理结束后在批准卡上撤销。')
       return decide(session.messages.find(x=>x.id===args.messageId),'undoApproved')
      })
     }else ctx.approvalFeedback?.reset()
    }
   }catch(e){
    if(active()&&!e.stale){
-    error=e.message
+    error=e.message;finishClock()
     if(['approve','reject','undoApproved'].includes(action)){
      const m=session.messages.find(x=>x.id===args.messageId)
      if(m)m.approving=true
@@ -441,7 +502,8 @@ export function mountChat(root,ctx){
   if(target.name==='edit'&&draft.edit)draft.edit.text=target.value
  }
  root.onchange=({target})=>{
-  if(editingTitle&&target.name==='model'){target.value=privacy.model;ctx.toast('请先保存标题或按 Esc 取消');return}
+  if(question)return
+  if(editingTitle&&target.name==='model'){target.value=privacy.model;inform('请先保存标题或按 Esc 取消');return}
   if(target.name==='proposalItem'){
    const m=session?.messages[target.dataset.i],j=Number(target.value)
    if(busy||session?.running||draft.edit||m?.proposal?.action!=='batch'||m.approved||m.approving||m.rejected||!m.proposal.items?.[j])return
@@ -470,6 +532,7 @@ export function mountChat(root,ctx){
  }
  root.onkeydown=e=>{
   if(e.isComposing)return
+  if(question){if(e.key==='Escape'){e.preventDefault();return act({chat:'dismissNotice'})}return}
   if(e.target.name==='chatTitle'){
    if(e.key==='Enter'){e.preventDefault();return saveTitle(e.target.value)}
    if(e.key==='Escape'){e.preventDefault();return act({chat:'cancelTitle'})}
@@ -492,10 +555,21 @@ export function mountChat(root,ctx){
  function act(data,target){
   if(!data)return
   const {chat,i}=data
+  if(question){
+   if(chat==='confirmNotice'||chat==='dismissNotice'){answer(chat==='confirmNotice');draw()}
+   return
+  }
+  if(chat==='dismissNotice'){
+   if(notice)notice=null
+   else{dismissed=session;error=''}
+   const slot=root.querySelector('.ch-notices');if(slot)slot.innerHTML=card();else draw()
+   return
+  }
+  if(chat==='refreshChat'&&!busy)return run('list',current())
   if(chat==='saveTitle')return saveTitle(root.querySelector('[name=chatTitle]').value)
   if(chat==='cancelTitle'){editingTitle=false;delete draft.pendingTitle;redrawTitle();return}
   if(chat==='rename'&&canRename&&session&&!busy&&!session.running){editingTitle=true;redrawTitle();return}
-  if(editingTitle){ctx.toast('请先保存标题或按 Esc 取消');return}
+  if(editingTitle){inform('请先保存标题或按 Esc 取消');return}
   if(chat==='history'&&!busy&&!session?.running){
    readingTop=root.querySelector('.dk-log')?.scrollTop??0;browsing=true;draw()
    root.querySelector('[data-chat=backChat]')?.focus();return
@@ -517,7 +591,15 @@ export function mountChat(root,ctx){
    return
   }
   if(busy)return
-  if(chat==='info')return ctx.showMenu('小库 · 模型与隐私',`<p>可以从词库寻找素材、分析参考图和文档，或一起修改提示词。</p><p>${esc(policy({enabled,privacy}))}</p>`)
+  if(chat==='info')return inform('可以从词库寻找素材、分析参考图和文档，或一起修改提示词。\n'+policy({enabled,privacy}),'小库 · 模型与隐私')
+  if(chat==='like'||chat==='dislike'){
+   const m=session?.messages[i];if(m?.role!=='assistant')return
+   if(votes.get(m.id)===chat)votes.delete(m.id);else votes.set(m.id,chat)
+   const tools=target?.closest?.('.ch-actions')
+   if(tools)for(const el of tools.querySelectorAll('[aria-pressed]'))el.setAttribute('aria-pressed',String(votes.get(m.id)===el.dataset.chat))
+   else draw()
+   return
+  }
   if(chat==='idea'){
    if(!offers[i]||draft.text||hasMessages()||mode!=='focus'||draft.edit)return
    draft.text=offers[i].prompt;offers=[]
@@ -546,7 +628,7 @@ export function mountChat(root,ctx){
   if(chat==='remove'){draft.items.splice(i,1);ctx.changed();draw()}
   if(chat==='stop')return run('stop',current())
   if(chat==='steer'&&steering()){
-   if(!draft.steer.trim())return ctx.toast('请填写要追加的要求。')
+   if(!draft.steer.trim())return inform('请填写要追加的要求。')
    return run('steer',{...current(),text:draft.steer})
   }
   if(session?.running)return
@@ -562,11 +644,11 @@ export function mountChat(root,ctx){
    draw();root.querySelector('textarea')?.focus();return
   }
   if(chat==='apply'&&draft.edit){
-   if(!draft.edit.text.trim())return ctx.toast('请填写新版正文。')
+   if(!draft.edit.text.trim())return inform('请填写新版正文。')
    return run('edit',{...current(),...draft.edit})
   }
   if(chat==='send'&&!draft.edit){
-   if(!draft.text.trim())return ctx.toast('请告诉小库要做什么。')
+   if(!draft.text.trim())return inform('请告诉小库要做什么。')
    if(mode==='mini')mode=hasMessages()?'quick':'focus'
    if(enabled===null){
     const original=draft
@@ -575,7 +657,7 @@ export function mountChat(root,ctx){
     })
    }
   }
-  if((chat==='send'||chat==='retry')&&enabled===false)return ctx.toast('小库模型未启用，素材不会发送。')
+  if((chat==='send'||chat==='retry')&&enabled===false)return inform('小库模型未启用，素材不会发送。')
   if(!enabled||draft.edit)return
   if(chat==='retry')return run('retry',{...current(),messageId:m.id})
   if(chat==='send'){
@@ -584,7 +666,7 @@ export function mountChat(root,ctx){
    if(!filesReady())return
    const docs=files
    const imageFiles=native?draft.imageFiles?.map(({name,data})=>({name,data})):undefined
-   if(native&&images.length!==(imageFiles?.length??0))return ctx.toast('请重新添加图片原件。')
+   if(native&&images.length!==(imageFiles?.length??0))return inform('请重新添加图片原件。')
    return run('send',{...current(),text,ids:items.map(x=>x.id),images,...imageFiles?.length&&{imageFiles},...docs.length&&{files:docs},...parentId&&{parentId}})
   }
  }

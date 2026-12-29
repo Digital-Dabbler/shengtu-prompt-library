@@ -135,8 +135,34 @@ body[data-live][data-ready] #dock[data-chat78] { display: flex }
 #dock[data-chat78] .dk-log .dk-brief { margin:8px 0 16px auto; background:var(--soft) }
 #dock[data-chat78] .dk-turn { margin:0 0 24px; line-height:24px }
 #dock[data-chat78] .dk-turn:last-child { margin-bottom:0 }
-#dock[data-chat78] .ch-actions { margin-top:8px; gap:4px }
-#dock[data-chat78] .ch-actions>button { padding:4px; min-width:32px; height:32px; background:transparent }
+#dock[data-chat78] .dk-turn .ch-actions { margin-top:4px; gap:2px; align-items:center }
+#dock[data-chat78] .ch-actions>button,#dock[data-chat78] .ch-actions summary { padding:4px; min-width:28px; min-height:28px; height:28px; background:transparent; border-radius:8px }
+#dock[data-chat78] .ch-actions :is(button,summary):hover,#dock[data-chat78] .ch-actions [aria-pressed=true] { color:var(--accent); background:var(--soft) }
+#dock[data-chat78] .ch-actions [data-chat=dislike] svg { transform:rotate(180deg) }
+#dock[data-chat78] .ch-actions small { margin-left:8px; font-variant-numeric:tabular-nums }
+#dock[data-chat78] .ch-wait { display:flex; align-items:center; gap:8px; color:var(--muted); padding:8px 0; font-size:12px; line-height:20px; font-variant-numeric:tabular-nums }
+#dock[data-chat78] .ch-wait svg { width:16px; height:16px; color:var(--accent) }
+@media(prefers-reduced-motion:no-preference){#dock[data-chat78] .ch-wait svg { animation:ch-waiting 1.6s cubic-bezier(.22,1,.36,1) infinite alternate }}
+@keyframes ch-waiting { from{opacity:.35;transform:scale(.84)} to{opacity:1;transform:scale(1)} }
+#dock[data-chat78] .ch-notices { flex:none; min-width:0 }
+#dock[data-chat78] .ch-recheck { display:flex; align-items:center; justify-content:space-between; color:var(--muted); font-size:12px }
+#dock[data-chat78] .ch-notices [data-chat=refreshChat] { color:var(--accent); font-weight:600 }
+#dock[data-chat78] .ch-notice { display:flex; gap:8px; align-items:flex-start; padding:12px; margin-top:8px; border-radius:12px; color:var(--ink); background:var(--soft); font-size:12px; line-height:20px }
+#dock[data-chat78] .ch-notice>svg { color:var(--accent); margin-top:2px; width:16px; height:16px }
+#dock[data-chat78] .ch-notice>div { flex:1; min-width:0 }
+#dock[data-chat78] .ch-notice p { white-space:pre-wrap; margin:4px 0 0; overflow-wrap:anywhere; max-height:22dvh; overflow:auto; user-select:text; scrollbar-width:thin }
+#dock[data-chat78] .ch-notice>button { margin:-4px -4px 0 0; min-width:24px; min-height:24px }
+#dock[data-chat78] .ch-notice>button svg { width:14px; height:14px }
+#dock[data-chat78] .ch-warning { background:color-mix(in srgb,#d97706 10%,var(--paper)); border:1px solid color-mix(in srgb,#d97706 40%,var(--line)) }
+#dock[data-chat78] .ch-warning :is(strong,svg) { color:#974507 }
+[data-theme=dark] #dock[data-chat78] .ch-warning :is(strong,svg) { color:#ffbf80 }
+#dock[data-chat78] .ch-decisions { margin-top:8px; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px }
+#dock[data-chat78] .ch-decisions button { padding:4px 12px; color:var(--ink); font-weight:600; font-size:12px }
+#dock[data-chat78] .ch-decisions [data-chat=confirmNotice] { background:var(--accent); color:var(--paper) }
+#dock[data-chat78] .ch-tools [data-chat=steer] { margin-left:auto }
+#dock[data-chat78] .ch-tools [data-chat=stop] { margin-left:0 }
+#dock[data-chat78] [data-chat=stop] svg { fill:currentColor }
+#dock[data-chat78][data-mode=quick]:has(.ch-notice) { max-height:72dvh }
 #dock[data-chat78] .ch-code { background:var(--bg) }
 #dock[data-chat78] .ch-code>div { background:transparent; padding:4px 8px 0 }
 #dock[data-chat78] .ch-code>div button { background:transparent; color:var(--accent) }
