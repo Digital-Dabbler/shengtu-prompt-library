@@ -1,6 +1,6 @@
 // 小库的对话存于服务端；未发送的草稿只在本页按会话暂存。
 import {accept,lengthOf,readAttachments,uploadBooks} from './attachments79.mjs'
-import {position} from './model.mjs'
+import {position,openingIdeas} from './model.mjs'
 import {renderMarkdown} from './markdown713.mjs'
 const fresh=()=>({text:'',steer:'',items:[],images:[],files:[]})
 const picker=`<input type="file" hidden multiple accept="${accept}">`
@@ -28,10 +28,11 @@ function preview(p){
 
 export function mountChat(root,ctx){
  const {esc,icon}=ctx,drafts=new Map(),expanded=new WeakSet(),codes=[]
- let parseAccepted=false,paused
+ let parseAccepted=false,paused,ideas,offers=[]
  let session,sessions,enabled,draft,mode,busy,error,timer,serial=0,privacy,accepted
  root.dataset.chat78=''
  function reset(){
+  ideas=openingIdeas();offers=[]
   clearTimeout(timer);serial++;drafts.clear();draft=fresh();session=null;sessions=[];enabled=null
   privacy=accepted=null;paused=null;parseAccepted=false;busy=false;mode='mini';error='';draw()
  }
@@ -190,16 +191,16 @@ export function mountChat(root,ctx){
  }
  function turn(m,i){
   const locked=busy||session.running||!!draft.edit
-  const retry=button('retry','重新生成',i,locked)
+  const retry=glyph('retry','重新生成','retry',locked,i)
   const parent=session.messages.findIndex(x=>x.id===m.parentId)
-  const from=parent<0?'':` · 接第 ${parent+1} 条`
+  const from=parent<0||parent===i-1?'':`<small class="ch-parent">接第 ${parent+1} 条</small>`
   const sources=m.materials?.map(x=>esc(x.title)).join('、')
   const refs=sources?`<small>引用：${sources}</small>`:''
   const note=m.attachmentNote?`<small>${esc(m.attachmentNote)}</small>`:''
-  if(m.role==='user')return `<div class="dk-brief"><small>第 ${i+1} 条${from}</small><p>${esc(m.text)}</p>${refs}${attachments(m,i)}${note}
+  if(m.role==='user')return `<div class="dk-brief" aria-label="第 ${i+1} 条">${from}<p>${esc(m.text)}</p>${refs}${attachments(m,i)}${note}
    ${!session.running&&i===session.messages.length-1?retry:''}</div>`
-  return `<article class="dk-turn"><strong>第 ${i+1} 条${from}</strong>${renderMarkdown(m.text,codes)}${refs}${note}
-   <div class="dk-line">${button('copy','复制',i)}${button('branch','从这里继续',i,locked)}${button('edit','手改',i,locked)}${retry}</div>${proposal(m,i,locked)}</article>`
+  return `<article class="dk-turn" aria-label="第 ${i+1} 条">${from}${renderMarkdown(m.text,codes)}${refs}${note}
+   <div class="dk-line ch-actions">${glyph('copy','复制回复','copy',false,i)}${retry}${glyph('edit','手动编辑','edit',locked,i)}${more('更多回复操作',button('branch','从这里继续',i,locked))}</div>${proposal(m,i,locked)}</article>`
  }
  function steering(){return privacy?.native===true&&session?.running}
  // 尚未查询能力时不能先截断草稿；明确为旧模式后才使用旧限制。
@@ -215,19 +216,34 @@ export function mountChat(root,ctx){
    const parent=session?.messages.findIndex(m=>m.id===draft.parentId)??-1
   return `${parent<0?'':button('cancel',`接第 ${parent+1} 条继续 · 取消`)}
    ${items?`<div class="dk-items">${items}</div>`:''}${attachments(draft)}
-   <textarea name="text" rows="${mode==='quick'?1:3}"${textLimit()} aria-label="发送给小库" placeholder="描述画面，或继续修改上一版" ${locked?'disabled':''}>\n${esc(draft.text)}</textarea>
+   <textarea name="text" rows="${mode==='quick'?1:3}"${textLimit()} aria-label="发送给小库" placeholder="${hasMessages()?'继续对话…':'描述你想创作的画面…'}" ${locked?'disabled':''}>\n${esc(draft.text)}</textarea>
    ${picker}
-    <div class="dk-line">${button('attach',icon('plus')+'附件',0,locked)}<small class="ch-count">${context()}</small>${session?.running?button('stop','停止',0,busy):button('send','发送',0,busy)}</div>`
-  }
- function glyph(action,label,name,disabled=false){
-  const svg=name==='contract'?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 4l-7 7m0-6v6h6M4 20l7-7m-6 0h6v6"/></svg>':icon(name)
-  return `<button data-chat="${action}" aria-label="${label}" title="${label}" ${disabled?'disabled':''}>${svg}</button>`
+    <small class="ch-count">${context()}</small><div class="dk-line ch-tools">${glyph('attach','添加图片或文件','plus',locked)}${modelPicker(locked)}${session?.running?glyph('stop','停止生成','stop',busy):glyph('send',hint,'up',busy)}</div>`
+ }
+ function mark(name){
+  const shape={contract:'<path d="M20 4l-7 7m0-6v6h6M4 20l7-7m-6 0h6v6"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/>',retry:'<path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/>',more:'<path stroke-width="3" d="M5 12h.1M12 12h.1M19 12h.1"/>'}[name]
+  return shape?`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape}</svg>`:icon(name)
+ }
+ function glyph(action,label,name,disabled=false,i=0){
+  return `<button type="button" data-chat="${action}" data-i="${i}" aria-label="${label}" title="${label}" ${disabled?'disabled':''}>${mark(name)}</button>`
+ }
+ function more(label,content){
+  return `<details class="ch-more"><summary aria-label="${label}" title="${label}">${mark('more')}</summary><div>${content}</div></details>`
  }
  function models(){return privacy?.native===true&&Array.isArray(privacy.models)?privacy.models.filter(id=>typeof id==='string'&&id):[]}
- function sessionTools(locked){
-  if(privacy?.native!==true||!session)return ''
+ function modelPicker(locked){
+  if(!models().length)return ''
   const options=models().map(id=>`<option value="${esc(id)}"${id===privacy.model?' selected':''}>${esc(id)}</option>`).join('')
-  return `<div class="dk-line ch-session">${options?`模型<select name="model" aria-label="切换模型" ${locked?'disabled':''}>${options}</select>`:''}${button('deleteSession','删除会话',0,locked)}</div>`
+  const id=privacy.model||models()[0],label=id.slice(id.indexOf('/')+1).replace(/^qwen/i,'Qwen ').replace(/-max$/i,' Max')
+  return `<label class="ch-picker ch-model" title="${esc(id)}"><span>${esc(label)}</span>${icon('down')}<select name="model" aria-label="切换模型" ${locked?'disabled':''}>${options}</select></label>`
+ }
+ function welcome(){
+  const info=ctx.context?.(),name=info?.accounts?.[info.user]
+  return `<div class="ch-welcome"><h2>${name?`你好，${esc(name)}<br>`:''}今天想创作什么？</h2><div class="ch-ideas">${ideaButtons()}</div></div>`
+ }
+ function ideaButtons(){
+  offers=busy||error||hasMessages()||draft.text||draft.edit?[]:ideas({sessionId:session?.id,items:draft.items,images:draft.images,files:draft.files,rows:ctx.rows?.()||[]})
+  return offers.map(({label,icon:name},i)=>button('idea',icon(name)+`<span>${esc(label)}</span>`,i)).join('')
  }
  function fitInput(input){
   if(!input?.style)return
@@ -246,7 +262,7 @@ export function mountChat(root,ctx){
  function draw(){
   render()
   fitInput(root.querySelector('textarea'))
-  const log=root.querySelector('.dk-log');if(log)log.scrollTop=log.scrollHeight
+  const log=root.querySelector('.dk-log');if(log)log.scrollTop=hasMessages()?log.scrollHeight:0
  }
  function render(){
    codes.length=0
@@ -273,11 +289,10 @@ export function mountChat(root,ctx){
   const items=draft.items.map((x,i)=>button('remove',`<span>${esc(x.title)}</span>${icon('close')}`,i,busy)).join('')
   const messages=session?.messages||[]
   const start=full?0:Math.max(0,messages.length-2)
-  root.innerHTML=`<div class="dk-head dk-line"><strong>小库</strong>
-   ${full?`<select name="session" aria-label="切换会话" ${locked?'disabled':''}>${options||'<option>新对话</option>'}</select>
-   ${button('new','新对话',0,locked)}${hasMessages()?glyph('quick','切换到快捷对话','contract'):glyph('min','缩回迷你输入框','contract')}`:`<small>${draft.items.length?`已选 ${draft.items.length} 项`:'快捷对话'}</small>${glyph('open','完整展开','expand')}`}</div>
-    ${full?sessionTools(locked):''}
-    ${messages.length||full?`<div class="dk-log" role="log" tabindex="0">${messages.slice(start).map((m,i)=>turn(m,start+i)).join('')||'<p>直接说说想画什么，也可以添加素材。</p>'}</div>`:''}
+  root.innerHTML=`<div class="dk-head dk-line">${icon('spark')}<strong>小库</strong>
+   ${full?`${glyph('info','能力、隐私与费用','info')}${glyph('new','新对话','plus',locked)}${hasMessages()?glyph('quick','切换到快捷对话','contract'):glyph('min','缩回迷你输入框','contract')}`:`<small>${draft.items.length?`已选 ${draft.items.length} 项`:'快捷对话'}</small>${glyph('open','完整展开','expand')}`}</div>
+    ${full?`<div class="dk-line ch-session"><label class="ch-picker" title="${esc(session?.title||'新对话')}">${icon('history')}<span>${esc(session?.title||'新对话')}</span>${icon('down')}<select name="session" aria-label="切换会话" ${locked||!options?'disabled':''}>${options||'<option>新对话</option>'}</select></label>${session&&privacy?.native?more('会话操作',button('deleteSession','删除会话',0,locked)):''}</div>`:''}
+    ${messages.length||full?`<div class="dk-log${messages.length?'':' ch-empty'}" role="log" tabindex="0">${messages.slice(start).map((m,i)=>turn(m,start+i)).join('')||welcome()}</div>`:''}
    <div class="dk-composer">
     <small role="status">${esc(error||(busy?'正在处理…':session?.running?'生成中，停止后可切换会话。':session?.error))}${error?button('open','刷新会话'):''}</small>
     ${composer(items,locked)}
@@ -311,6 +326,13 @@ export function mountChat(root,ctx){
     if(!active())return
    }
    const request={op:'chat',action,...args}
+   if(action==='switchModel'&&!session){
+    const created=await ctx.api({op:'chat',action:'new'})
+    if(!active())return
+    if(!created.session?.id)throw Error('无法创建会话，请重新展开小库。')
+    ;({session,sessions,enabled,privacy}=created)
+    request.sessionId=session.id
+   }
    let result=await ctx.api(request)
    if(!active())return
    if(result.confirmBatch){
@@ -366,7 +388,11 @@ export function mountChat(root,ctx){
  }
  root.oninput=({target})=>{
   if(target.name==='text'||target.name==='edit')fitInput(target)
-  if(target.name==='text')draft[steering()?'steer':'text']=target.value
+  if(target.name==='text'){
+   draft[steering()?'steer':'text']=target.value
+   const box=root.querySelector('.ch-ideas')
+   if(box&&(offers.length>0||!target.value))box.innerHTML=ideaButtons()
+  }
   if(target.name==='edit'&&draft.edit)draft.edit.text=target.value
  }
  root.onchange=({target})=>{
@@ -384,7 +410,7 @@ export function mountChat(root,ctx){
   }
   if(target.type==='file')return attach([...target.files])
   if(target.name==='session'&&!session?.running)return run('list',{sessionId:target.value})
-  if(target.name==='model'&&session&&!session.running&&target.value!==privacy?.model&&models().includes(target.value))return run('switchModel',{...current(),model:target.value})
+  if(target.name==='model'&&!session?.running&&target.value!==privacy?.model&&models().includes(target.value))return run('switchModel',{...current(),model:target.value})
  }
  root.ondragover=e=>{
   if(e.dataTransfer.types.includes('Files')){e.preventDefault();root.classList?.add('dk-drag')}
@@ -398,10 +424,15 @@ export function mountChat(root,ctx){
  }
  root.onkeydown=e=>{
   if(e.isComposing)return
-  if(e.key==='Escape'){e.preventDefault();return act({chat:'min'})}
+  if(e.key==='Escape'){
+   e.preventDefault();const menu=root.querySelector('.ch-more[open]')
+   if(menu){menu.open=false;menu.querySelector('summary').focus();return}
+   return act({chat:'min'})
+  }
   if(e.key==='Enter'&&e.ctrlKey&&e.target.name==='text'){e.preventDefault();return act({chat:steering()?'steer':'send'})}
  }
  root.onclick=e=>{
+  for(const menu of root.querySelectorAll?.('.ch-more[open]')||[])if(!menu.contains(e.target))menu.open=false
   const target=e.target.closest('[data-chat]'),action=target?.dataset.chat
   if(paused&&(e.target.name==='text'&&!action||action==='draft'))return restoreChat()
   return act(target?.dataset,target)
@@ -418,6 +449,13 @@ export function mountChat(root,ctx){
    return
   }
   if(busy)return
+  if(chat==='info')return ctx.showMenu('小库 · 模型与隐私',`<p>可以从词库寻找素材、分析参考图和文档，或一起修改提示词。</p><p>${esc(policy({enabled,privacy}))}</p>`)
+  if(chat==='idea'){
+   if(!offers[i]||draft.text||hasMessages()||mode!=='focus'||draft.edit)return
+   draft.text=offers[i].prompt;offers=[]
+   const box=root.querySelector('.ch-ideas');if(box)box.replaceChildren()
+   const field=root.querySelector('textarea');field.value=draft.text;fitInput(field);field.focus();return
+  }
   if(chat==='copy')return ctx.copy(session.messages[i].text,target)
   if(chat==='copyCode'&&typeof codes[i]==='string')return ctx.copy(codes[i],target)
   if(chat==='zoom'){

@@ -20,8 +20,6 @@ body[data-live][data-ready] #dock[data-chat78] { display: flex }
 #dock[data-chat78] select { min-width: 0; flex: 1; padding: 4px; border-radius: 8px }
 #dock[data-chat78] .dk-head { margin-bottom: 8px }
 #dock[data-chat78] .ch-session { flex:none; gap:8px; margin-bottom:8px; padding-left:4px; color:var(--muted) }
-#dock[data-chat78] .ch-session select:focus-visible { outline:2px solid var(--accent) }
-#dock[data-chat78] [data-chat=deleteSession] { margin-left:auto; padding-inline:8px }
 #dock[data-chat78] [data-chat=steer] { color:var(--accent); font-weight:600; background:var(--soft) }
 #dock[data-chat78] .dk-composer [data-chat=steer] { padding:8px 12px; border-radius:8px }
 #dock[data-chat78] [data-chat=steer]:hover { background:var(--accent); color:var(--paper) }
@@ -64,7 +62,7 @@ body[data-live][data-ready] #dock[data-chat78] { display: flex }
 #dock[data-chat78] textarea { padding: 8px; background: var(--bg); border-radius: 8px; max-height: 24dvh }
 #dock[data-chat78][data-mode=mini] textarea { max-height:min(18dvh,112px) }
 #dock[data-chat78][data-mode=quick] textarea { max-height:min(16dvh,128px) }
-#dock[data-chat78] textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+#dock[data-chat78] textarea:focus-visible { outline:none }
 #dock[data-chat78] [data-chat=remove] { padding-inline: 8px; max-width: 90%; background: var(--soft) }
 #dock[data-chat78] :is([data-chat=send], [data-chat=apply], [data-chat=stop], [data-chat=approve]) {
  margin-left: auto; background: var(--accent); color: var(--paper);
@@ -94,3 +92,54 @@ body[data-live][data-ready] #dock[data-chat78] { display: flex }
  #dock[data-chat78] .dk-composer { max-height: 58dvh; overflow: auto }
  #dock[data-chat78] .dk-composer > * { flex-shrink: 0 }
 }
+
+/* 对话区与面板共用一张底色，仅输入区保留聚焦边框。 */
+#dock[data-chat78]:not([data-mode=mini]) { border-color:var(--line); border-radius:12px; padding:12px; gap:0 }
+#dock[data-chat78] .dk-head { padding:0; margin:0; gap:4px }
+#dock[data-chat78] .dk-head strong { font-size:16px; line-height:24px; color:var(--ink) }
+#dock[data-chat78] .dk-head [data-chat=new] { margin-left:auto }
+#dock[data-chat78] .dk-head [data-chat=info] svg { width:16px; height:16px }
+#dock[data-chat78][data-mode=focus] .dk-head { padding-bottom:8px; border-bottom:1px solid var(--line) }
+#dock[data-chat78] .ch-session { margin:4px 0; padding:0; justify-content:space-between }
+#dock[data-chat78] .ch-picker { position:relative; display:flex; gap:8px; align-items:center; min-width:0; max-width:calc(100% - 40px); padding:4px; border-radius:8px; font-size:12px; line-height:20px; color:var(--muted) }
+#dock[data-chat78] .ch-picker span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#dock[data-chat78] .ch-picker select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; font-size:14px }
+#dock[data-chat78] .ch-picker:hover,#dock[data-chat78] .ch-more summary:hover { background:var(--soft); color:var(--accent) }
+#dock[data-chat78] .ch-picker:focus-within,#dock[data-chat78] .ch-more summary:focus-visible { outline:2px solid var(--accent) }
+#dock[data-chat78] .ch-picker svg:last-of-type { width:12px }
+#dock[data-chat78] .ch-more { position:relative; margin:0; flex:none }
+#dock[data-chat78] .ch-more summary { list-style:none; cursor:pointer; display:grid; place-items:center; width:32px; height:32px; color:var(--muted); border-radius:8px }
+#dock[data-chat78] .ch-more>div { position:absolute; right:0; z-index:2; padding:4px; border-radius:8px; background:var(--paper); border:1px solid var(--line); box-shadow:var(--shadow); white-space:nowrap }
+#dock[data-chat78] .ch-actions .ch-more>div { bottom:100%; left:0; right:auto }
+#dock[data-chat78] .ch-more>div button { font-size:14px; padding:8px 12px }
+#dock[data-chat78] .dk-log { background:transparent; padding:8px 4px; border-radius:0; scroll-padding:8px; user-select:text }
+#dock[data-chat78] .dk-log.ch-empty { display:flex; flex-direction:column; padding:0 }
+#dock[data-chat78] .ch-welcome { width:100%; max-width:420px; margin:auto; padding:16px 0 32px }
+#dock[data-chat78] .ch-welcome h2 { font-size:20px; font-weight:600; line-height:28px; text-align:center; margin:0 0 24px; text-wrap:balance }
+#dock[data-chat78] .ch-ideas { display:grid; gap:8px }
+#dock[data-chat78] .ch-ideas button { width:100%; padding:8px 12px; min-height:40px; text-align:left; justify-content:flex-start; gap:12px; background:var(--bg); color:var(--ink); border-radius:20px; font-size:14px; line-height:20px }
+#dock[data-chat78] .ch-ideas button span { white-space:normal; overflow-wrap:anywhere }
+#dock[data-chat78] .ch-ideas svg { width:16px; height:16px; color:var(--accent) }
+#dock[data-chat78] .ch-ideas button:hover { background:var(--soft); color:var(--accent) }
+#dock[data-chat78] .dk-log .dk-brief { margin:8px 0 16px auto; background:var(--soft) }
+#dock[data-chat78] .dk-turn { margin:0 0 24px; line-height:24px }
+#dock[data-chat78] .dk-turn:last-child { margin-bottom:0 }
+#dock[data-chat78] .ch-actions { margin-top:8px; gap:4px }
+#dock[data-chat78] .ch-actions>button { padding:4px; min-width:32px; height:32px; background:transparent }
+#dock[data-chat78] .ch-code { background:var(--bg) }
+#dock[data-chat78] .ch-code>div { background:transparent; padding:4px 8px 0 }
+#dock[data-chat78] .ch-code>div button { background:transparent; color:var(--accent) }
+#dock[data-chat78] .ch-code.ch-prompt pre,#dock[data-chat78] .ch-code.ch-prompt pre code { font:inherit; white-space:pre-wrap; overflow-wrap:anywhere; word-break:normal; line-height:24px }
+#dock[data-chat78] .ch-code.ch-prompt pre { padding:4px 12px 12px }
+#dock[data-chat78] .dk-composer { padding:8px; margin-top:8px; gap:4px; background:var(--bg); max-height:55dvh; overflow:auto; scrollbar-width:thin }
+#dock[data-chat78] .dk-composer>* { flex-shrink:0 }
+#dock[data-chat78] .dk-composer:focus-within { border-color:var(--accent) }
+#dock[data-chat78] .dk-composer textarea { background:transparent; padding:8px 4px; border:0; outline:none }
+#dock[data-chat78] .dk-composer .ch-tools { flex-wrap:nowrap; gap:8px }
+#dock[data-chat78] .ch-tools .ch-model { max-width:calc(100% - 88px); margin-left:auto; gap:4px }
+#dock[data-chat78] .ch-tools .ch-model+[data-chat=send] { margin-left:0 }
+#dock[data-chat78] .ch-tools button { width:32px; height:32px; padding:4px; border-radius:8px }
+#dock[data-chat78] .ch-tools button svg { width:18px; height:18px }
+#dock[data-chat78] .dk-composer .ch-count { text-align:left; padding-inline:4px; flex:none }
+@media(max-width:360px){#dock[data-chat78]:not([data-mode=mini]) { padding:8px } #dock[data-chat78] .ch-ideas button { gap:8px }}
+@media(max-height:520px){#dock[data-chat78] .ch-welcome { padding:8px 0 } #dock[data-chat78] .ch-welcome h2 { margin-bottom:12px; font-size:16px; line-height:24px }}

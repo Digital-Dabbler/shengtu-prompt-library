@@ -19,6 +19,13 @@ function tableStart(header,next){
  return rule.every(s=>/^:?-+:?$/.test(s))&&rule.length===cells(header).length
 }
 
+// 只影响换行与按钮文案，不改动复制内容。无语言标记时以便于阅读为先。
+function proseBlock(label,body){
+ if(label)return /^(?:text|plain[ -]?text|txt|plain|md|markdown|文本|纯文本|(?:中文|英文|正向|反向|负向|完整|生图)?提示词|(?:positive|negative|image|system)?[ _-]?prompt(?:s)?)$/i.test(label)
+ const codeLine=/^[ \t]*(?:(?:const|let|var|def|class|function|import|export|async function)\s+[\w$]+|from\s+[\w.]+\s+import\s|#!\/|[\w$.]+\([^\n]*\);|[\w$.]+\s*=\s*[^=]|(?:select|insert|create|update)\s+.+\s+(?:from|into|table|set)\b)/im
+ return !codeLine.test(body)&&!/^\s*(?:[\[{]\s*"|<\/?[a-z][^>]*>)/i.test(body)
+}
+
 // codes 仅属于当前一次绘制；按钮只带数字索引，不把原文拼进属性。
 export function renderMarkdown(text,codes=[]){
  // 保留行尾，单独复制代码时还原原有的换行格式。
@@ -41,7 +48,8 @@ export function renderMarkdown(text,codes=[]){
    while(i<lines.length&&!end.test(lines[i]))i++
    const code=parts.slice(start*2,i*2-1).join(''),index=codes.push(code)-1
    i++
-   out.push(`<div class="ch-code"><div><small>${esc(fence[2].trim())}</small><button type="button" data-chat="copyCode" data-i="${index}">复制代码</button></div><pre tabindex="0"><code>${esc(code)}</code></pre></div>`)
+   const label=fence[2].trim(),prose=proseBlock(label,code)
+   out.push(`<div class="ch-code${prose?' ch-prompt':''}"><div><small>${esc(label)}</small><button type="button" data-chat="copyCode" data-i="${index}">${prose?'复制':'复制代码'}</button></div><pre tabindex="0"><code>${esc(code)}</code></pre></div>`)
   }else if(heading){
    const tag='h'+heading[1].length
    out.push(`<${tag}>${inline(heading[2])}</${tag}>`)

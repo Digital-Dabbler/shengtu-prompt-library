@@ -167,3 +167,49 @@ export function copied(button){
  },1500)
  copyTimers.set(button,state)
 }
+
+// 只记当前面板的轮换序号，不读取图片、文档或素材正文。
+export function openingIdeas(){
+ const turns=new Map()
+ let sequence=0
+ const idea=(icon,label,prompt)=>({icon,label,prompt})
+ const create=[
+  idea('spark','从一个想法写出完整提示词','我想画一幅这样的画面，请帮我完善构图、光线和细节，写成一段生图提示词：'),
+  idea('image','拆解参考图的构图与风格','我会附上参考图，请分析主体、镜头、光线和材质，并写出能复现这些特点的提示词。'),
+  idea('search','从词库里找创作灵感','请从词库里找几种适合这个主题的视觉表达，给出三个不同方向：'),
+  idea('edit','让一段提示词更有画面感','请保留主体，帮我把模糊描述改成可见的画面细节，原文是：'),
+  idea('spark','试试同一场景的三种光线','围绕同一个场景，分别用晨光、阴天和夜景写三版提示词：')]
+ const references=[
+  idea('spark','用所选素材写一段提示词','请用所选素材写一段完整的生图提示词，让主体和环境自然融合。'),
+  idea('search','找出这些素材的共同风格','请分析所选素材的共同风格，指出适合搭配和可能冲突的部分。'),
+  idea('edit','保留素材，换三种构图','请保留所选素材，尝试三种构图，并说明各自的视觉重点。'),
+  idea('spark','用同一套素材改变画面氛围','请保持所选素材不变，分别用冷暖两套配色重写画面。')]
+ const pictures=[
+  idea('image','反推参考图的完整提示词','请从参考图反推完整的生图提示词，保留关键视觉细节。'),
+  idea('spark','分析图片的光影与材质','请分析参考图的光源、明暗关系和材质，说明如何用提示词复现。'),
+  idea('search','从图片中提炼可复用的小词','请从参考图提取少量值得复用的视觉小词，先列出候选，不直接收录。'),
+  idea('edit','保留参考图的风格，换一个主体','请总结参考图的风格，再用它描述一个新主体：')]
+ const documents=[
+  idea('book','梳理文档中的美术需求','请阅读文档，按画面目标、必须保留的元素和待确认事项梳理美术需求。'),
+  idea('edit','将文档拆成生图任务','请根据文档拆分生图任务，为每个画面写一段提示词。'),
+  idea('search','找出风格要求和限制','请提取文档中明确的美术风格、限制条件和禁止项。'),
+  idea('book','检查文档中还缺哪些画面信息','对照文档找出影响画面设计但尚未明确的关键信息。')]
+ return ({sessionId,items=[],images=[],files=[],rows=[]}={})=>{
+  if(!turns.has(sessionId)){
+   if(turns.size>=64)turns.delete(turns.keys().next().value)
+   turns.set(sessionId,sequence++)
+  }
+  const turn=turns.get(sessionId)
+  const pools=[images.length&&pictures,files.length&&documents,items.length&&references].filter(Boolean)
+  const options=[]
+  if(!pools.length){
+   if(rows.some(r=>r.star))options.push(idea('search','从收藏里挑一组搭配','我会从收藏里选几条素材，请帮我找出适合搭配的组合，解释原因。'))
+   if(rows.some(r=>r.source==='个人'&&r.added>Date.now()-7*86400000))options.push(idea('edit','延伸最近收录的创意','我会选一条最近收录的素材，请保留它的视觉特点，换一个场景写提示词。'))
+   pools.push(create)
+  }
+  for(let i=0;options.length<3;i++)for(const pool of pools){
+   options.push(pool[(i+turn)%pool.length]);if(options.length===3)break
+  }
+  return options
+ }
+}

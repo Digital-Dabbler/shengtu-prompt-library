@@ -26,6 +26,35 @@ function mount(messages=[]){
   text(value){input.value=value;root.oninput({target:input})}}
 }
 
+test('空会话显示账号与本地建议，点击只填写，草稿不被覆盖',async()=>{
+ const ui=mount();ui.ctx.context=()=>({user:0,accounts:['示例用户']})
+ await ui.click('open');assert.match(ui.root.innerHTML,/你好，示例用户/)
+ const count=ui.root.innerHTML.match(/data-chat="idea"/g)?.length
+ assert.ok(count>0&&count<=3);await ui.click('idea');assert.ok(ui.input.value.trim())
+ assert.deepEqual(ui.requests.map(r=>r.action),['list'])
+ ui.text('保留草稿');await ui.click('idea');assert.equal(ui.input.value,'保留草稿')
+ ui.outside();await ui.click();assert.match(ui.root.innerHTML,/保留草稿/);assert.doesNotMatch(ui.root.innerHTML,/data-chat="idea"/)
+})
+test('工具栏使用图标，会话与模型分开，消息操作保留索引和确认',async()=>{
+ const ui=mount();const model='demo/qwen4-max'
+ ui.ctx.api=async()=>({session:{id:'s',title:'对话',messages:[{role:'user',id:'q',text:'问题'},reply]},sessions:[{id:'s',title:'对话'}],privacy:{native:true,model,models:[model]},enabled:true})
+ await ui.click('open');const html=ui.root.innerHTML
+ assert.doesNotMatch(html,/data-chat="idea"/);assert.match(html,/data-chat="new"[^>]*aria-label="新对话"/)
+ assert.match(html,/name="session"[\s\S]*dk-composer[\s\S]*name="model"/);assert.match(html,/qwen4-max/i)
+ for(const a of ['copy','edit','retry','branch'])assert.match(html,new RegExp(`data-chat="${a}"[^>]*data-i="1"`))
+ await ui.click('branch','1');assert.match(ui.root.innerHTML,/接第 2 条继续/)
+})
+test('第一次使用也可切换模型，先建空会话且保留草稿，不发送',async()=>{
+ const ui=mount(),actions=[]
+ ui.ctx.api=async req=>{
+  actions.push(req.action)
+  const session=req.action==='list'?null:{id:'first',title:'新会话',messages:[]}
+  return {session,sessions:session?[session]:[],enabled:true,privacy:{native:true,model:req.model||'demo/a',models:['demo/a','demo/b']}}
+ }
+ await ui.click('open');assert.match(ui.root.innerHTML,/name="model"/)
+ ui.text('草稿');await ui.root.onchange({target:{name:'model',value:'demo/b'}})
+ assert.deepEqual(actions,['list','new','switchModel']);assert.match(ui.root.innerHTML,/草稿/);assert.match(ui.root.innerHTML,/value="demo\/b" selected/)
+})
 test('无消息只在迷你和完整之间切换，选材草稿不算聊天记录',async()=>{
  const ui=mount();ui.dock.add({id:'x',title:'素材'})
  assert.equal(ui.root.dataset.mode,'mini');assert.doesNotMatch(ui.root.innerHTML,/data-chat="quick"/)

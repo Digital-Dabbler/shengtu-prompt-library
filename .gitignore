@@ -155,6 +155,8 @@
 !/tests/copy8a.test.mjs
 !/tests/history8b.test.mjs
 !/tests/receipt8b.test.mjs
+!/tests/ideas8c.test.mjs
+!/tests/markdown8c.test.mjs
 !/取消开机自动启动.bat
 !/启动词库服务.bat
 !/设置开机自动启动.bat
