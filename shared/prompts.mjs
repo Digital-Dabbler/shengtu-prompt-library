@@ -1,4 +1,12 @@
 // 仅在个人演练页读取主动选择、粘贴或拖入的本地文件。压缩后不保留原图和元数据。
+// 共享页面和侧栏共用同一个气泡引号，引用只放入草稿，不立即发送。
+export const quotePath='M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H10l-6 4v-4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M7 8h3v3H7V8m3 3-2 3 M14 8h3v3h-3V8m3 3-2 3';
+export function quoteButton(run,label='引用到小库'){
+  const el=button(label,run);
+  el.title='引用到小库';
+  el.insertAdjacentHTML('afterbegin',`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${quotePath}"/></svg>`);
+  return el;
+}
 export function imageSize(width, height) {
   if (![width,height].every(n=>Number.isInteger(n) && n>0) || width*height>50000000) {
     throw Error('图片尺寸无效或超过 5000 万像素，请先缩小。');
@@ -300,7 +308,7 @@ export function createPrompts({api,confirm,addMaterial,savePlan}) {
       });
       pick.onmousedown=e=>e.preventDefault();actions.append(pick);
     }
-    if(addMaterial) actions.append(button('添加到小库',()=>{
+    if(addMaterial) actions.append(quoteButton(()=>{
       if(active() && !busy) addMaterial({kind:'prompt',title:item.title,text:item.text});
     }));
     if(item.scope==='mine') {

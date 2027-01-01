@@ -31,13 +31,15 @@ export function createBatch(root,ctx,h){
  const {esc,toast}=ctx
  const {api,button,render,run,history,screen}=h
  const uploads=new Map(),selected=new Set(),preferences=new Map()
+ const imageAuto=h.imageAuto??h.auto
  let mode,photos,raw,auto,group,groupAuto,timer,recover
+ const wordsFor=kind=>auto[kind]??(kind==='image'?imageAuto():h.auto())
  function reset(){
   clearTimeout(timer);timer=null;uploads.clear();selected.clear();preferences.clear()
-  mode='text';photos=[];recover=[];raw='';group=null;auto=undefined
+   mode='text';photos=[];recover=[];raw='';group=null;auto={}
  }
  function open(files){
-  group=null;mode=files?.length?'image':'text';auto??=h.auto();render('batch')
+   group=null;mode=files?.length?'image':'text';render('batch')
   if(files?.length)return append(files)
  }
  function append(files){
@@ -53,7 +55,7 @@ export function createBatch(root,ctx,h){
    photos.push(...items);mode='image';render()
   })
  }
- const option=label=>`<label class="sm-auto"><input type="checkbox" name="bulkAuto"${(group?groupAuto:auto)?' checked':''}>${label}</label>`
+ const option=label=>`<label class="sm-auto"><input type="checkbox" name="bulkAuto"${wordsFor(mode)?' checked':''}>${label}</label>`
  function segments(texts){
   const n=texts.length
   if(n>limit)return `<p role="alert">识别到 ${n} 条，每批最多 30 条，请分批提交。</p>`
@@ -74,7 +76,7 @@ export function createBatch(root,ctx,h){
   return `${retry}<input type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
    <div class="rv-bar"><small>已选 ${n} 张，最多 30 张</small>${button('bulkClear','清空','',!n)}</div>
    <div class="bu-photos">${tiles}</div>`+button('bulkFile',n?'继续追加图片':'点击、拖入或粘贴图片','rv-drop',n>=limit)+
-   (h.enabled()?option('收录时同时保存小词'):'<p class="rv-note">尚未授权使用模型，暂时不能反推。</p>')+
+    (h.enabled()?option('保存已有小词（不另收费）'):'<p class="rv-note">尚未授权使用模型，暂时不能反推。</p>')+
    `<div class="rv-actions">${button('bulkInfer','批量反推','',off)}${button('bulkSave','反推并收录','rv-primary',off)}</div>`
  }
  function content(){
@@ -96,7 +98,7 @@ export function createBatch(root,ctx,h){
   if(name==='bulkAuto'){
    if(dataset?.group)preferences.set(id,checked)
    else if(group)groupAuto=checked
-   else auto=checked
+    else auto[mode]=checked
   }
   if(name==='bulkPick'||name==='bulkAll'){
    for(const j of rows(id).filter(ready))if(name==='bulkAll'||j.id===value){
@@ -113,7 +115,7 @@ export function createBatch(root,ctx,h){
 
  async function submit(action){
   const images=action!=='texts',save=action==='bulkSave',texts=splitTexts(raw)
-  const n=images?photos.length:texts.length,words=auto===true
+   const n=images?photos.length:texts.length,words=wordsFor(images?'image':'text')===true
   if(!n||n>limit||(images?!h.enabled():tooLong(texts)>=0))return
   const title=images?`${save?'反推并收录':'仅反推'} ${n} 张图片？`:`收录 ${n} 条提示词？`
   const note=images&&!save?'只分析，不自动收录。':words?'同时收录小词。':'不收录小词。'
@@ -125,13 +127,13 @@ export function createBatch(root,ctx,h){
    if(!confirmed)return toast('未确认，本批未提交，已保留原稿。')
    const id=batchId()
    if(images){
-    const items=photos;photos=[];uploads.set(id,items.length);auto=undefined;h.home(items.map(x=>x.file))
+     const items=photos;photos=[];uploads.set(id,items.length);delete auto.image;h.home(items.map(x=>x.file))
     toast(`正在上传 ${n} 张图片，可在历史中查看进度。`)
     // 不让父页面等待高清图上传，下一份草稿可立即开始输入。
     sending=sendImages(id,items,save,words,active)
    }else{
     const {jobs}=await api('texts',{group:id,texts,auto:words});if(!active())return
-    raw='';auto=undefined;h.home();merge(id,jobs)
+     raw='';delete auto.text;h.home();merge(id,jobs)
     toast(summary(jobs)+'，可在历史中查看。');await ctx.refresh()
    }
   })
@@ -185,6 +187,17 @@ export function createBatch(root,ctx,h){
  function updateProgress(){
   const node=root.querySelector('[data-bulk-progress]');if(node)node.textContent=progressText()
  }
+ async function listHistory(){
+  // 任务预览按编号固定。只补服务端仍返回的记录，限制请求体大小。
+  const previews=new Map()
+  for(const j of history()){
+   if(j.preview)previews.set(j.id,j.preview)
+   if(previews.size>=10000)break
+  }
+  const {jobs}=await api('list',previews.size?{knownPreviews:[...previews.keys()]}:{})
+  for(const j of jobs)if(!j.preview&&previews.has(j.id))j.preview=previews.get(j.id)
+  return jobs
+ }
  // 所有批次共享一个定时器。只重绘历史或批次详情，不碰下一份草稿。
  function observe(jobs){
   clearTimeout(timer);timer=null;updateProgress()
@@ -195,14 +208,7 @@ export function createBatch(root,ctx,h){
   const tick=setTimeout(async()=>{
    if(!active()||tick!==timer)return
    try{
-    // 任务预览按编号固定。只补服务端仍返回的记录，限制请求体大小。
-    const previews=new Map()
-    for(const j of history()){
-     if(j.preview)previews.set(j.id,j.preview)
-     if(previews.size>=10000)break
-    }
-    const {jobs:latest}=await api('list',previews.size?{knownPreviews:[...previews.keys()]}:{});if(!active()||tick!==timer)return
-    for(const j of latest)if(!j.preview&&previews.has(j.id))j.preview=previews.get(j.id)
+     const latest=await listHistory();if(!active()||tick!==timer)return
     h.setHistory(latest);observe(latest)
     if(screen()==='history'||screen()==='batch'&&group)render()
     let changed=false
@@ -259,7 +265,7 @@ export function createBatch(root,ctx,h){
  function groupControls(list,id){
   const items=list.filter(ready),n=items.filter(j=>selected.has(j.id)).length
   const attr=h.inlineHistory?` data-group="${esc(id)}"`:''
-  const words=h.inlineHistory?preferences.get(id)??h.auto():groupAuto
+   const words=h.inlineHistory?preferences.get(id)??imageAuto():groupAuto
   const controls=items.length?`<div class="bu-options"><label class="sm-auto"><input type="checkbox" name="bulkAll"${attr}${n===items.length?' checked':''}>全选待收录结果（${n}/${items.length}）</label><label class="sm-auto"><input type="checkbox" name="bulkAuto"${attr}${words?' checked':''}>提取小词</label></div>`:''
   const actions=[items.length&&button('groupCollect',`收录所选 ${n} 项`,'rv-primary',!n,id),
    (uploads.has(id)||list.some(pending))&&button('groupCancel','取消剩余任务','',false,id),
@@ -281,7 +287,7 @@ export function createBatch(root,ctx,h){
     const changed=chosen.map(j=>[j.id,h.editedText?.(j.id)]).filter(([,text])=>text!==undefined)
     if(changed.length)fields.edits=Object.fromEntries(changed)
    }
-   fields.auto=h.inlineHistory?preferences.get(id)??h.auto():groupAuto
+    fields.auto=h.inlineHistory?preferences.get(id)??imageAuto():groupAuto
   }
   return run(async active=>{
    if(question&&(!await ctx.confirm(...question)||!active()))return
@@ -295,7 +301,7 @@ export function createBatch(root,ctx,h){
  }
  function click(action,id){
   switch(action){
-   case 'batchGroup':group=id;selected.clear();groupAuto=h.auto();preferences.set(id,groupAuto);return render('batch')
+    case 'batchGroup':group=id;selected.clear();groupAuto=imageAuto();preferences.set(id,groupAuto);return render('batch')
    case 'bulkPhoto':return ctx.zoom(rows().find(j=>j.id===id).preview)
    case 'bulkView':return run(async active=>{const job=await api('get',{id});if(active())h.showJob(job)})
    case 'groupCollect':case 'groupRetry':case 'groupUndo':case 'groupCancel':return operate(action,h.inlineHistory?id:group)
@@ -310,5 +316,5 @@ export function createBatch(root,ctx,h){
    case 'texts':case 'bulkInfer':case 'bulkSave':return submit(action)
   }
  }
- return {reset,open,content,input,change,paste,drop,click,observe,records,progress}
+ return {reset,open,content,input,change,paste,drop,click,observe,records,progress,listHistory}
 }

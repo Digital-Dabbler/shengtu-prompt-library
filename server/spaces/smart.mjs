@@ -3,7 +3,7 @@ import {randomUUID,createHash} from 'node:crypto'
 import {check} from './site.mjs'
 import {finishTurn} from './finish75.mjs'
 import {checkPhoto} from './media.mjs'
-import {prepareTerms,termKeys,promptTitle,usedTerms} from './smart-terms.mjs'
+import {prepareTerms,termKeys,promptTitle} from './smart-terms.mjs'
 import {partition75} from '../../prototype7/partition75.mjs'
 
 const pending=j=>['running','queued'].includes(j.state)
@@ -53,16 +53,22 @@ export function smartIntake(analyze){
   const data=read(),{action,id,group}=body
   const existing=()=>run({op:'list',cover:false}).items
   const joint=typeof analyze?.batch==='function'
-  const settings=()=>({enabled:!!analyze,auto:data.auto,...joint&&{joint:true}})
+  const settings=()=>({enabled:!!analyze,auto:data.auto,imageAuto:data.imageAuto??data.auto,...joint&&{joint:true}})
   if(action==='settings')return settings()
   if(action==='preference'){
-   check(typeof body.auto==='boolean');data.auto=body.auto;write(data);return settings()
+   // 旧记录只存 auto。首次修改文字偏好前固定图片原值，不在读取时写盘。
+   if(body.imageAuto!==undefined){
+    check(typeof body.imageAuto==='boolean'&&body.auto===undefined);data.imageAuto=body.imageAuto
+   }else{
+    check(typeof body.auto==='boolean');data.imageAuto??=data.auto!==false;data.auto=body.auto
+   }
+   write(data);return settings()
   }
   if(action==='manual'){
    const {title,text,browseCategory,visualRole}=body
    const {items,rejected}=prepareTerms([{title,text,browseCategory,visualRole}],existing(),{manual:true})
    check(!rejected,'请检查名称与正文，补充分类和具体画面作用。')
-   return items.length?run({op:'smartSave',terms:items,sourceId:randomUUID()}):{added:0,reused:true}
+   return items.length?run({op:'smartSave',terms:items,sourceId:randomUUID(),termOrigin:'手动新增'}):{added:0,reused:true}
   }
   // 用现存私人素材校准历史（包括旧版本只写了 sourceId 的图片）。
   const assets=run({op:'smartLinks'}).items
@@ -85,6 +91,11 @@ export function smartIntake(analyze){
     const cancelled=j.undone||j.batch&&run({op:'history',scope:'mine'}).events.some(e=>e.id===j.batch&&e.changes[0]?.undone)
     j.state=cancelled?'cancelled':'failed';j.error=cancelled?'原收录已撤销。':'服务已重启，未自动重试。'
    }
+  }
+  if(action==='progress'){
+   check(Array.isArray(body.ids)&&body.ids.length>0&&body.ids.length<=30&&body.ids.every(id=>typeof id==='string'))
+   const ids=new Set(body.ids)
+   return {jobs:data.jobs.filter(j=>j.kind==='image'&&ids.has(j.id)).map(progress)}
   }
   if(action==='list'){
    if(!Array.isArray(body.knownPreviews))return {jobs:data.jobs}
@@ -110,8 +121,8 @@ export function smartIntake(analyze){
     if(priorKeys.size)for(const asset of visible){
      if(asset.kind==='term'&&termKeys(asset).some(key=>priorKeys.has(key)))reused.add(asset)
     }
-    const result=run({op:'smartSave',...source(j),terms:checked.items,text,title:title?.trim()||j.title,image:j.preview})
-    j.used=[...new Set([...checked.items,...reused].flatMap(termKeys))]
+    const result=run({op:'smartSave',...source(j),termOrigin:j.kind==='image'?'图片反推':'文字提词',terms:checked.items,text,title:title?.trim()||j.title,image:j.preview})
+    j.reusedTitles=[...reused].map(t=>t.title)
     j.reusedCount=reused.size
     j.duplicates=(j.duplicates||0)+checked.duplicates
    remember(j,result)
@@ -164,24 +175,24 @@ export function smartIntake(analyze){
      check(output&&Array.isArray(output.terms),reason)
      const raw=output.terms.slice(0,100).filter(t=>image||t?.quote&&job.text.includes(t.quote))
      const {items,duplicates,rejected,matched=[]}=prepareTerms(raw,existing())
-     const keys=[...new Set([...items,...matched].flatMap(termKeys))]
+     row.reusedTitles=matched.map(t=>t.title)
      row.reusedCount=new Set(matched.map(t=>t.text)).size
-     row.duplicates=duplicates;row.rejected=rejected+output.terms.length-raw.length
+     const filtered=output.filtered?.total
+     row.duplicates=duplicates;row.rejected=rejected+output.terms.length-raw.length+(Number.isSafeInteger(filtered)&&filtered>0?filtered:0)
      row.state='done';row.finishedAt=stamp()
      if(image){
       check(typeof output.prompt==='string'&&output.prompt.trim()&&output.prompt.length<=12000,'没有得到可用的提示词，请重试。')
        row.title=promptTitle(output.title)||row.title
-       row.text=output.prompt;row.terms=items;row.matches=keys
+       row.text=output.prompt;row.terms=items;row.matches=matched.flatMap(termKeys)
       autoSave(row);originals.delete(job.id)
      }else{
-      row.used=keys
-       const result=run({op:'smartSave',parent:job.batch,terms:items,title:job.autoTitle?output.title:undefined,...source(job)})
+       const result=run({op:'smartSave',parent:job.batch,termOrigin:'文字提词',terms:items,title:job.autoTitle?output.title:undefined,...source(job)})
        row.title=result.item.title;row.added=result.added;row.newTerms=result.newTerms
      }
     }catch(e){row.state='failed';row.error=e.code||e instanceof TypeError?'处理失败，请检查保存结果。':e.message}
     for(const follower of latest.jobs.filter(j=>j.waitFor===row.id&&pending(j)).reverse()){
      delete follower.waitFor
-      Object.assign(follower,{state:row.state,error:row.error,title:row.title||follower.title,text:row.text,terms:row.terms,matches:row.matches,duplicates:row.duplicates,finishedAt:stamp()})
+      Object.assign(follower,{state:row.state,error:row.error,title:row.title||follower.title,text:row.text,terms:row.terms,matches:row.matches,duplicates:row.duplicates,rejected:row.rejected,finishedAt:stamp()})
      if(row.state==='done')try{autoSave(follower)}catch{follower.state='failed';follower.error='保存失败，请核对历史。'}
     }
     write(latest)
@@ -262,7 +273,7 @@ export function smartIntake(analyze){
     }
    if(pending(previous)){job.waitFor=previous.waitFor||previous.id;job.state='queued'}
    else{
-     Object.assign(job,{title:previous.title||job.title,text:previous.text,terms:previous.terms,matches:previous.matches,state:'done',duplicates:previous.duplicates})
+     Object.assign(job,{title:previous.title||job.title,text:previous.text,terms:previous.terms,matches:previous.matches,state:'done',duplicates:previous.duplicates,rejected:previous.rejected})
     autoSave(job)
    }
     if(!defer)write(data);return job
@@ -297,9 +308,7 @@ export function smartIntake(analyze){
      if(action==='groupUndo'){
       if(data.removedTerms)data.removedTerms=data.removedTerms.filter(x=>!members.some(j=>j.id===x.jobId))
       const batches=members.filter(j=>j.batch&&!j.undone).map(j=>j.batch)
-      const used=usedTerms(data,byId,j=>j.group===group)
-     const protectedIds=assets.filter(x=>x.kind==='term'&&termKeys(x).some(k=>used.has(k))).map(x=>x.id)
-     if(batches.length)run({op:'smartUndo',batches,protectedIds})
+     if(batches.length)run({op:'smartUndo',batches})
     }
     for(const j of members){
      j.closed=true
@@ -308,7 +317,7 @@ export function smartIntake(analyze){
        j.newTerms=[];j.added=0
       if(!j.reused||!byId.has(j.savedId)||byId.get(j.savedId).source?.group===group){
        j.undone=true;delete j.savedId;delete j.savedText
-      }else{j.used=[];j.batch=null;j.added=0}
+      }else{j.batch=null;j.added=0}
       originals.delete(j.id)
      }
     }
@@ -321,10 +330,6 @@ export function smartIntake(analyze){
    case 'cancel':check(pending(job),'任务已结束，请刷新。');cancel(job);write(data);return job
     case 'remove':
      check(!pending(job),'请先取消任务。')
-     if(job.savedId&&job.used?.length){
-      const {savedId,batch,used}=job
-      ;(data.links??=[]).push({savedId,batch,used})
-     }
      data.jobs=data.jobs.filter(x=>x.id!==id);write(data);originals.delete(id);return {ok:true}
     case 'removeTerm':
     case 'restoreTerm':{

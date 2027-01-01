@@ -12,6 +12,36 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {createPics} from '../prototype7/pics74.mjs'
+import {execFileSync} from 'node:child_process'
+import {documentPython} from '../server/spaces/files79.mjs'
+import {planCover} from '../server/spaces/media.mjs'
+import * as photos from '../server/spaces/photo72.mjs'
+
+test('会话图片只按分支编号解析，封面超限重压缩，读取需本人权限和当前版本',async t=>{
+ const jpeg=execFileSync(documentPython(),['-IB','-c',`import sys,random
+from PIL import Image
+im=Image.frombytes('RGB',(512,512),random.Random(1).randbytes(512*512*3))
+im.save(sys.stdout.buffer,format='JPEG',quality=90)`],{windowsHide:true,timeout:15000})
+ const image='data:image/jpeg;base64,'+jpeg.toString('base64')
+ assert.throws(()=>planCover(image),/150 KiB/)
+ const cover=await photos.proposalImage([image],1,'plan')
+ assert.ok(cover.length<150000&&planCover(cover)===cover)
+ assert.ok(await photos.proposalImage([image,cover],2,'plan')===cover)
+ assert.ok(await photos.proposalImage([image],1,'prompt')===image)
+ for(const index of [0,2,1.5,'1'])await assert.rejects(photos.proposalImage([image],index,'prompt'),/编号/)
+ await assert.rejects(photos.proposalImage([image],1,'term'))
+ await assert.rejects(photos.proposalImage(['https://invalid.example/'],1,'plan'))
+ const root=mkdtempSync(join(tmpdir(),'swc-spaces-'));t.after(()=>rmSync(root,{recursive:true,force:true}))
+ const store=openStorage(root),owner=randomUUID(),mine=connect(store,randomUUID(),owner,'person',undefined,{integrated:true})
+ const other=connect(store,owner,owner,'person',undefined,{integrated:true})
+ const {items:[plan,empty]}=mine({op:'save',items:[{kind:'plan',title:'演练方案',text:'正面光',cover},{kind:'plan',title:'无图',text:'侧面光'}]})
+ const {item:prompt}=mine({op:'favorite',title:'演练提示词',text:'硬光轮廓',image})
+ for(const [row,expected] of [[plan,cover],[prompt,image],[empty,null]]){
+  assert.ok(photos.libraryImage(mine,row.id,row.version)===expected)
+  assert.throws(()=>photos.libraryImage(other,row.id,row.version))
+  assert.throws(()=>photos.libraryImage(mine,row.id,randomUUID()))
+ }
+})
 
 test('历史删除后，原收录页只提交保留的图片及其编辑',async()=>{
  const children=[],list={children,querySelector:q=>children.find(n=>q.includes(`"${n.dataset.key}"`)),append(n){children.push(n)}}
@@ -27,6 +57,34 @@ test('历史删除后，原收录页只提交保留的图片及其编辑',async(
  assert.deepEqual(request.ids,['item1']);assert.deepEqual(request.edits,{item1:'保留编辑'});pics.dispose()
 })
 
+test('旧 auto 首次拆分保留原值，图片与文字偏好互不覆盖',()=>{
+ for(const auto of [true,false]){
+  let data={auto,jobs:[]}
+  const smart=smartIntake(),store={read:()=>structuredClone(data),commit:files=>{data=Object.values(files)[0]}}
+  const api=(fields)=>smart.dispatch(store,'demo',assert.fail,fields?{action:'preference',...fields}:{action:'settings'})
+  assert.equal(api().imageAuto,auto)
+  api({auto:!auto});assert.equal(api().imageAuto,auto)
+  api({imageAuto:!auto});api({imageAuto:auto});assert.equal(api().auto,!auto)
+  assert.throws(()=>api({imageAuto:1}));assert.equal(api().imageAuto,auto)
+ }
+})
+
+test('旧批量入口切换图片选项，不改变文字收费选项',()=>{
+ const batch=createBatch({}, {esc}, {auto:()=>false,imageAuto:()=>true,enabled:()=>true,button:()=>'',render(){}})
+ batch.reset();batch.open();batch.click('bulkImages');assert.match(batch.content(),/name="bulkAuto" checked/)
+ batch.change({name:'bulkAuto',checked:false});batch.change({name:'bulkAuto',checked:true})
+ batch.click('bulkText');assert.doesNotMatch(batch.content(),/name="bulkAuto" checked/)
+})
+
+test('图片批量进度只返回本人指定的轻量结果，保留重启提示和旧查询',()=>{
+ const smart=smartIntake(),store={read:()=>({jobs:['a','b','c'].map(id=>({id,kind:'image',state:id==='a'?'running':'done',preview:'图',text:id}))})}
+ const api=fields=>smart.dispatch(store,'demo',()=>({items:[]}),fields)
+ const {jobs}=api({action:'progress',ids:['a','b','missing']})
+ assert.deepEqual(jobs.map(j=>j.id),['a','b']);assert.equal(jobs[0].state,'failed');assert.match(jobs[0].error,/重启/)
+ assert.equal(jobs[1].preview,undefined);assert.equal(api({action:'get',id:'b'}).preview,'图')
+ assert.throws(()=>api({action:'progress',ids:Array(31).fill('a')}))
+})
+
 async function setup(t){
  const calls=[],forgot=[],messages=[]
  const jobs=['a','b','c'].map((id,i)=>({id,kind:'text',group:i===2?undefined:'g',index:i,savedId:id,title:'标题'+id,added:3,state:'done',at:'2026-01-02T10:12:30Z'}))
@@ -35,8 +93,9 @@ async function setup(t){
  const settings={confirm:true,fail:null}
  const ctx={icon,esc,live:true,epoch:()=>0,rows:()=>[],refresh:async()=>{},toast:s=>messages.push(s),confirm:async(...args)=>{settings.question=args;return settings.confirm},api:async q=>{
   calls.push(q)
-  if(q.action==='settings')return {enabled:true}
-  if(q.action==='list')return {jobs:structuredClone(jobs)}
+  if(q.action==='settings')return {enabled:true,auto:false,imageAuto:true}
+  if(q.action==='preference')return {}
+  if(q.action==='list')return {jobs:structuredClone(jobs).map(j=>{if(q.knownPreviews?.includes(j.id))delete j.preview;return j})}
   if(q.action==='get')return jobs.find(j=>j.id===q.id)
   if(q.action==='remove'){
    if(q.id===settings.fail)throw Error('网络中断')
@@ -49,6 +108,21 @@ async function setup(t){
  t.after(()=>view.reset())
  return {root,settings,calls,jobs,forgot,h,messages,click:(action,id)=>root.onclick({target:{closest:()=>({dataset:{action,id}})}})}
 }
+test('图片开关不授权文字提取，文字开关也不改图片选择',async t=>{
+ const {h,calls}=await setup(t)
+ assert.equal(h.imageAuto(),true);assert.equal(h.auto(),false)
+ await h.setImageAuto(false);await h.setImageAuto(true)
+ assert.equal(h.auto(),false);assert.deepEqual(calls.at(-1),{op:'smart',action:'preference',imageAuto:true})
+ await h.setAuto(true);await h.setAuto(false);assert.equal(h.imageAuto(),true)
+})
+
+test('重新打开历史复用已有预览，不保留服务端已删除记录',async t=>{
+ const {h,calls,jobs,root}=await setup(t)
+ Object.assign(jobs[0],{kind:'image',preview:'demo-preview'});await h.history()
+ jobs.splice(1,1);await h.history();assert.deepEqual(calls.at(-1).knownPreviews,['a'])
+ assert.match(root.innerHTML,/demo-preview/);assert.doesNotMatch(root.innerHTML,/标题b/)
+})
+
 test('详情无多余菜单，历史管理仅清理记录，不提供整批写库操作',async t=>{
  const {root,click,jobs}=await setup(t)
  assert.match(root.innerHTML,/aria-label="返回收录"[\s\S]*任务历史[\s\S]*>管理</)

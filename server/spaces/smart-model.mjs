@@ -1,8 +1,10 @@
 // 独立测试站只复用 pi 的单次模型调用。不创建助手、工具、上下文文件、记忆或会话。
 import { pathToFileURL } from 'node:url';
+import { randomUUID } from 'node:crypto';
 import { buildReversePrompt } from '../reverse-prompt.mjs';
 import { loadCategories } from '../../scripts/compile.mjs';
-import { promptTitle } from './smart-terms.mjs';
+import { prepareTerms, promptTitle } from './smart-terms.mjs';
+import { checkPhoto } from './media.mjs';
 
 export function isConfigured(env = process.env) {
   return Boolean(env.SWC_SMART_PROVIDER?.trim() && env.SWC_SMART_MODEL?.trim());
@@ -45,18 +47,28 @@ function parseReply(reply) {
   return JSON.parse(raw.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)?.[1] ?? raw);
 }
 
-function extract(result, text) {
-  const prompt = text || result.prompt;
-  if (typeof prompt !== 'string' || !prompt.trim() || !Array.isArray(result.terms)) return;
-  const terms = [];
-  for (const item of result.terms) {
+function filterSummary(reasons) {
+  const counts = Object.entries(reasons).filter(([,n])=>n>0);
+  const total = counts.reduce((sum,[,n])=>sum+n,0);
+  return total ? {filtered:{total,reasons:Object.fromEntries(counts)}} : {};
+}
+
+function extract(result, text, allowPartial=false) {
+  const prompt = text || result?.prompt;
+  const validPrompt = typeof prompt === 'string' && prompt.trim();
+  const hasTerms = Array.isArray(result?.terms);
+  // 只有聊天图片草稿允许缺少一部分；普通收录仍要求完整响应。
+  const partialImage = allowPartial && !text && (validPrompt || hasTerms);
+  if (!partialImage && (!validPrompt || !hasTerms)) return;
+  const terms = [], reasons = {invalid:0,source:0};
+  for (const item of hasTerms ? result.terms : []) {
     const { title, text: phrase, browseCategory, visualRole, quote } = item ?? {};
-    if (![title, phrase, browseCategory, visualRole, quote].every(s => typeof s === 'string' && s.trim())) continue;
-    if (text && !text.includes(quote)) continue;
+    if (![title, phrase, browseCategory, visualRole, quote].every(s => typeof s === 'string' && s.trim())) { reasons.invalid++; continue; }
+    if (text && !text.includes(quote)) { reasons.source++; continue; }
     terms.push({title, text: phrase, browseCategory, visualRole, quote});
   }
   const title=promptTitle(result.title);
-  return {prompt, terms, ...title && {title}};
+  return {prompt:validPrompt ? prompt : '', ...hasTerms && {terms}, ...title && {title}, ...filterSummary(reasons)};
 }
 
 function extractBatch(result, items) {
@@ -82,7 +94,7 @@ function imageBlock(image) {
 }
 
 export function createAnalyzer(env, openRuntime) {
-  async function run(input, signal, batch) {
+  async function run(input, signal, batch, allowPartial) {
     if (!isConfigured(env)) throw Error('尚未配置智能分析的服务商和模型，未发送材料。');
     if (signal?.aborted) throw Error('已取消分析。');
     const image = Boolean(input?.[0]?.image);
@@ -125,7 +137,7 @@ export function createAnalyzer(env, openRuntime) {
       failure = '模型没有返回完整的分析结果。';
       const result = parseReply(reply);
       if (batch) return extractBatch(result, items);
-      const output = extract(result, items[0].text);
+      const output = extract(result, items[0].text, allowPartial);
       if (!output) throw Error();
       return output;
     } catch {
@@ -135,10 +147,10 @@ export function createAnalyzer(env, openRuntime) {
       throw Error(failure);
     }
   }
-  const analyze = ({image, text, signal, candidates}) => run([{
+  const analyze = ({image, text, signal, candidates, allowPartial}) => run([{
     candidates,
     image:image || undefined, text:typeof text === 'string' && text.trim() ? text : undefined,
-  }], signal, false);
+  }], signal, false, allowPartial);
   analyze.batch = ({items, signal}) => run(items, signal, true);
   return analyze;
 }
@@ -151,3 +163,74 @@ export function combineAnalyzers(vision, words) {
 }
 
 export const analyze = createAnalyzer(process.env, openPi);
+
+// 授权只绑定当前在途任务、模型和已展示的材料，不写入会话历史或自动续用。
+export function decideAnalysis(job, requestId, accepted) {
+  const pending = job?.analysis;
+  if (!pending?.preview || pending.preview.id !== requestId || typeof accepted !== 'boolean') {
+    throw Error('这次专用分析请求已失效，请重新核对。');
+  }
+  pending.finish(accepted);
+  return true;
+}
+
+export async function analyzeIntake(config, job, images, {imageIndex, text}) {
+  const {signal} = job.controller;
+  signal.throwIfAborted();
+  if (job.analysisDeclined) throw Error('本轮专用分析已拒绝或超时，不再申请。');
+  if (job.analysis || job.ended) throw Error('已有分析请求或会话已结束。');
+  const photo = imageIndex !== undefined;
+  if (photo ? text !== undefined || !Number.isSafeInteger(imageIndex) || imageIndex < 1 || imageIndex > images.length
+            : typeof text !== 'string' || !text.trim() || text.length > 12000) {
+    throw Error('每次请选择一张当前分支的图片或提供一段不超过 12000 字的文字。');
+  }
+  const model = photo ? config.imageModel : config.textModel;
+  const run = config.analyze;
+  if (!model || typeof run !== 'function') throw Error('未配置对应的专用分析模型，未发送材料。');
+  const input = photo ? {image:checkPhoto(images[imageIndex-1])} : {text};
+  const preview = {id:randomUUID(),model,...model.startsWith('custom/') && {endpoint:config.customOrigin},
+    ...input,...photo && {imageIndex}};
+  try {
+    const accepted = await new Promise(resolve=>{
+      const cancel = ()=>finish(false);
+      const timeout = setTimeout(cancel,120000);
+      timeout.unref?.();
+      function finish(allow) {
+        clearTimeout(timeout);
+        signal.removeEventListener('abort',cancel);
+        if (!allow) job.analysisDeclined = true;
+        // 清除可批准状态，但保留占位，直至本次调用完成。
+        job.analysis = {};
+        resolve(allow);
+      }
+      job.analysis = {preview,finish};
+      signal.addEventListener('abort',cancel,{once:true});
+    });
+    signal.throwIfAborted();
+    if (!accepted || job.ended) throw Error('未获同意或等待超时，未调用专用模型。');
+    const result = await run({...input,signal,...photo && {allowPartial:true}});
+    signal.throwIfAborted();
+    const candidatePrompt = photo ? result?.prompt : text;
+    const prompt = typeof candidatePrompt === 'string' && candidatePrompt.trim() && candidatePrompt.length<=12000 ? candidatePrompt : '';
+    const hasTerms = Array.isArray(result?.terms);
+    if (!hasTerms && (!photo || !prompt)) throw Error('未获得完整的分析结果。');
+    const candidates = hasTerms ? result.terms : [];
+    const prior = result.filtered?.reasons;
+    const count = n=>Number.isSafeInteger(n) && n>0 ? n : 0;
+    const reasons = {invalid:count(prior?.invalid),source:count(prior?.source),limit:Math.max(0,candidates.length-100)};
+    const raw = candidates.slice(0,100).filter(t=>{
+      if (typeof t?.quote !== 'string' || t.quote.length>1000 || typeof t.text !== 'string' || t.text.length>500) { reasons.invalid++; return false; }
+      if (!photo && !text.includes(t.quote)) { reasons.source++; return false; }
+      return true;
+    });
+    const {items,duplicates,rejected} = prepareTerms(raw,[]);
+    if (!prompt && !items.length) throw Error('未获得可用的提示词或小词。');
+    reasons.invalid += rejected;
+    reasons.duplicate = duplicates;
+    const terms = items.map(({title,text,browseCategory,visualRole,quote})=>({title,text,browseCategory,visualRole,quote}));
+    const warning = !prompt ? '图片提示词缺失或超长，仅保留小词。' : !hasTerms ? '小词列表缺失或格式无效，仅保留提示词。' : '';
+    return {title:promptTitle(result.title),prompt,terms,saved:false,...filterSummary(reasons),...warning && {warning}};
+  } finally {
+    delete job.analysis;
+  }
+}

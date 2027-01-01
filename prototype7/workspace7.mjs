@@ -1,4 +1,97 @@
 import {client7,watch74} from './client7.mjs'
+import {compressImage} from '../shared/prompts.mjs'
+
+// 直接复用手动小词与普通提示词保存接口，不进入分析、反推或自动提词流程。
+export function openMaterial(ctx,kind,category,onSaved,initial){
+ if(kind!==0&&kind!==2)throw Error('请选择小词或提示词')
+ const term=kind===0,editing=initial!==undefined,epoch=ctx.epoch()
+ if(editing&&(!term||initial?.kind!=='term'||initial.scope!=='mine'||!initial.id||!initial.version))throw Error('请重新打开个人小词后编辑。')
+ const heading=editing?'编辑小词':term?'新建小词':'新建提示词'
+ const categories=term?ctx.categories():[]
+ const dialog=document.createElement('dialog')
+ dialog.className='dk-dialog pr-create-dialog';dialog.setAttribute('aria-label',heading)
+ dialog.innerHTML=`<h2>${heading}</h2><form><fieldset>
+  <label>${term?'小词名称':'提示词名称（选填）'}<input name="title" autofocus maxlength="${term?24:120}" ${term?'required':''}></label>
+  <label>正文<textarea name="text" rows="${term?3:6}" required></textarea></label>
+  ${term?`<label>分类<select name="browseCategory" required><option value="">请选择分类</option>${categories.map(c=>`<option>${ctx.esc(c)}</option>`).join('')}</select></label>
+   <label>画面作用${editing?'':'（自定义小词需填写）'}<textarea name="visualRole" rows="2" ${editing?'required':''} placeholder="如：让照明过渡更柔和"></textarea></label>
+   ${editing?'<small data-role-note role="status" hidden>正文已修改，请核对画面作用是否仍然适用。</small>':''}`:
+   `<label>配图（选填）<input name="file" type="file" accept="image/jpeg,image/png,image/webp"></label>
+    <img hidden alt="配图预览"><button name="removeImage" type="button" hidden>移除配图</button>`}
+  <p role="alert" hidden></p><div class="row"><button type="submit">${editing?'保存修改':'保存'}</button><button name="cancel" type="button">取消</button></div>
+ </fieldset></form>`
+ const form=dialog.querySelector('form'),fields=form.elements,fieldset=dialog.querySelector('fieldset'),error=dialog.querySelector('[role=alert]')
+ const active=()=>dialog.open&&epoch===ctx.epoch()
+ const report=message=>{error.textContent=message;error.hidden=!message}
+ let image,busy=false
+ const original=(key,value)=>editing&&initial[key]?.replace(/\r\n?/g,'\n')===value?initial[key]:value
+ if(editing){
+  fields.title.value=initial.title;fields.text.value=initial.text
+  fields.browseCategory.value=categories.includes(initial.browseCategory)?initial.browseCategory:''
+  fields.visualRole.value=initial.visualRole??''
+  const note=dialog.querySelector('[data-role-note]')
+  form.oninput=()=>{
+   note.hidden=original('text',fields.text.value)===initial.text||!initial.visualRole||original('visualRole',fields.visualRole.value).trim()!==initial.visualRole.trim()
+  }
+ }else if(term)fields.browseCategory.value=categories.includes(category)?category:''
+ else{
+  const preview=dialog.querySelector('img')
+  fields.removeImage.onclick=()=>{
+   image=undefined;fields.file.value='';preview.removeAttribute('src');preview.hidden=fields.removeImage.hidden=true
+   report('')
+  }
+  fields.file.onchange=async()=>{
+   const file=fields.file.files[0]
+   if(!file||busy||!active())return
+   busy=fieldset.disabled=true;report('正在处理配图…')
+   try{
+    const next=await compressImage(file)
+    if(!active())return
+    image=preview.src=next;preview.hidden=fields.removeImage.hidden=false;report('')
+   }catch(e){if(active())report(e.message+(image?' 已保留原配图。':''))}
+   finally{fields.file.value='';busy=fieldset.disabled=false}
+  }
+ }
+ fields.cancel.onclick=()=>dialog.close()
+ dialog.oncancel=e=>{if(busy)e.preventDefault()}
+ dialog.onclose=()=>dialog.remove()
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  if(!active()||busy)return
+  const title=fields.title.value.trim(),text=original('text',fields.text.value)
+  if(text.length>20000)return report('正文超过 20000 字，请精简后再保存。原稿已保留。')
+  if(!text.trim()||term&&!title)return report('请填写'+(term?'小词名称和':'')+'正文。')
+  const content={title,text}
+  if(term){
+   content.browseCategory=fields.browseCategory.value
+   content.visualRole=original('visualRole',fields.visualRole.value).trim()
+   if(content.visualRole.length>500)return report('画面作用最多 500 字，请精简后再保存。')
+   if(editing&&(!content.browseCategory||!content.visualRole))return report('请选择分类并填写画面作用。')
+  }
+  const body=editing?{op:'save',items:[{kind:'term',id:initial.id,version:initial.version,...content}]}:
+   term?{op:'smart',action:'manual',...content}:{op:'favorite',...content,...image&&{image}}
+  busy=fieldset.disabled=true;report('正在保存…')
+  try{
+   const result=await ctx.api(body,{quiet:true})
+   if(!active())return
+   if(result.reused||term&&!editing&&!result.added)return report(term?'该小词已存在。':'相同正文已存在，未修改已有提示词或配图。')
+   const id=editing?initial.id:term?result.newTerms[0].id:result.item.id
+   dialog.close()
+   try{await ctx.refresh()}catch{if(epoch===ctx.epoch())ctx.toast('已保存，列表刷新失败，请刷新页面核对。');return}
+   if(epoch===ctx.epoch())onSaved(id,result)
+  }catch(e){
+   if(active()&&!e.stale){
+    report(e.message)
+     if(term&&!content.visualRole&&e.message.includes('画面作用')){
+     fieldset.disabled=false;fields.visualRole.focus()
+    }
+   }
+  }
+  finally{busy=fieldset.disabled=false}
+ }
+ document.body.append(dialog);dialog.showModal()
+ return dialog
+}
 
 export function createRecovery(ctx){
  const {menu,showMenu,esc,api,refresh,toast}=ctx
@@ -18,7 +111,7 @@ export function createRecovery(ctx){
    const today=new Date(),yesterday=new Date(today);yesterday.setDate(today.getDate()-1)
    let prior='',html=''
    rows.forEach(({asset:a,at},i)=>{
-    if(![a.title,a.text,a.avoid,a.usage,kind[a.kind]].some(s=>s?.toLowerCase().includes(query)))return
+    if(![a.title,a.text,a.browseCategory,a.visualRole,a.avoid,a.usage,kind[a.kind]].some(s=>s?.toLowerCase().includes(query)))return
     const date=new Date(at),day=date.toDateString()
     const group=day===today.toDateString()?'今天':day===yesterday.toDateString()?'昨天':date.toLocaleDateString('zh-CN')
     if(day!==prior)html+=`<h3>${group}</h3>`
@@ -26,14 +119,17 @@ export function createRecovery(ctx){
     const time=date.toTimeString().slice(0,5)
     html+=`<div class="rc-row"><button data-rc="preview" data-i="${i}">${image(a)}<span><strong>${esc(a.title)}</strong><small>${kind[a.kind]} · ${time}</small></span></button>${trash?`<button data-rc="restore" data-i="${i}">恢复</button>`:`<button data-rc="preview" data-i="${i}">查看</button>`}</div>`
    })
-   return html||`<p>${query?'没有匹配的素材':trash?'回收站是空的':'暂无历史版本'}</p>`
+   return html||`<p>${query?trash?'没有匹配的素材':'没有匹配的版本':trash?'回收站是空的':'暂无历史版本'}</p>`
   }
   function draw(){
-   showMenu(heading,`<div class="rc7">${trash?`<input type="search" aria-label="搜索已删除的素材" placeholder="搜索已删除的素材" value="${esc(query)}">`:''}<div data-rc-list>${list()}</div></div>`)
+   const label=trash?'搜索已删除的素材':'搜索历史版本'
+   showMenu(heading,`<div class="rc7"><input type="search" aria-label="${label}" placeholder="${label}" value="${esc(query)}"><div data-rc-list>${list()}</div></div>`)
   }
   function preview(i,a){
-   const extras=[['分类',a.browseCategory],['避免',a.avoid],['说明',a.usage],['风格',a.styleText]].filter(([,v])=>v).map(([k,v])=>`<p>${k}：${esc(v)}</p>`).join('')
-   showMenu(trash?'素材预览':'版本预览',`<div class="rc7"><strong>${esc(a.title)}</strong>${image(a)}<p>${esc(a.text)}</p>${extras}<div class="rc-row"><button data-rc="back">返回</button><button data-rc="${trash?'restore':'confirm'}" data-i="${i}">${trash?'恢复':'恢复此版本'}</button></div></div>`)
+   const extras=[['分类',a.browseCategory],['画面作用',a.visualRole],['避免',a.avoid],['说明',a.usage],['风格',a.styleText]].filter(([,v])=>v).map(([k,v])=>`<p>${k}：${esc(v)}</p>`).join('')
+   const legacy=a.legacyWords?.map(x=>`<p>${esc(x.title)}：${esc(x.text)}</p>`).join('')||''
+   const restore=a.restoreIssue?`<small>${esc(a.restoreIssue)}</small>`:`<button data-rc="${trash?'restore':'confirm'}" data-i="${i}">${trash?'恢复':'恢复此版本'}</button>`
+   showMenu(trash?'素材预览':'版本预览',`<div class="rc7"><strong>${esc(a.title)}</strong>${image(a)}<p>${esc(a.text)}</p>${extras}${legacy?`<details><summary>当时引用的小词</summary>${legacy}</details>`:''}<div class="rc-row"><button data-rc="back">返回</button>${restore}</div></div>`)
   }
   showMenu(heading,'<p>正在读取…</p>')
   const marker=menu.querySelector('h2')

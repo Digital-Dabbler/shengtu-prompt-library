@@ -6,6 +6,91 @@ import {tmpdir} from 'node:os'
 import {createHash} from 'node:crypto'
 import {createContext,runInContext} from 'node:vm'
 import {pack} from '../scripts/pack-e7.mjs'
+import * as workspace from '../prototype7/workspace7.mjs'
+
+function formFixture(t,kind,category,initial){
+ const fields={title:{value:'柔光'},text:{value:'  soft light  '},browseCategory:{},visualRole:{value:'让照明过渡更柔和'},file:{},cancel:{},removeImage:{}}
+ const form={elements:fields},feedback={},notice={hidden:true},fieldset={},calls=[],stored=[]
+ const dialog={setAttribute(){},showModal(){this.open=true},close(){this.open=false;this.onclose()},remove(){},
+  querySelector:q=>({form,fieldset,'[role=alert]':feedback,'[data-role-note]':notice,img:{}}[q])}
+ const prior=globalThis.document
+ globalThis.document={createElement:()=>dialog,body:{append(){}}}
+ t.after(()=>{if(prior)globalThis.document=prior;else delete globalThis.document})
+ const ctx={esc:String,epoch:()=>0,categories:()=>['光线','构图'],refresh:async()=>calls.push('refresh'),
+  async api(body){calls.push(body);return initial?{items:[{id:initial.id}]}:kind===0?{added:1,newTerms:[{id:'t'}]}:{item:{id:'p'}}}}
+ workspace.openMaterial(ctx,kind,category,id=>stored.push(id),initial)
+ return {fields,dialog,feedback,notice,form,ctx,calls,stored,submit:()=>form.onsubmit({preventDefault(){}})}
+}
+const mine={kind:'term',scope:'mine',id:'lighting',version:'v1',title:'原名称',text:'原正文',browseCategory:'光线',visualRole:'柔化阴影过渡'}
+test('只改分类保留旧正文和多行作用中的原始换行',async t=>{
+ const original={...mine,text:'一\r\n二',visualRole:'第一行\r\n第二行'}
+ const ui=formFixture(t,0,'',original)
+ ui.fields.text.value='一\n二';ui.fields.visualRole.value='第一行\n第二行';ui.fields.browseCategory.value='色彩';await ui.submit()
+ assert.equal(ui.calls[0].items[0].visualRole,original.visualRole);assert.equal(ui.calls[0].items[0].text,original.text)
+})
+test('个人小词编辑原值回填；仅改正文出现行内核对提醒，保存使用原版本而不重复授权',async t=>{
+ const ui=formFixture(t,0,'构图',mine),{fields,form,notice}=ui
+ assert.match(ui.dialog.innerHTML,/编辑小词/)
+ for(const key of ['title','text','browseCategory','visualRole'])assert.equal(fields[key].value,mine[key])
+ fields.text.value='新正文';form.oninput();assert.equal(notice.hidden,false)
+ fields.visualRole.value='新的画面作用';form.oninput();assert.equal(notice.hidden,true)
+ fields.visualRole.value=mine.visualRole;form.oninput();assert.equal(notice.hidden,false)
+ fields.browseCategory.value='构图';fields.title.value='新名称'
+ await Promise.all([ui.submit(),ui.submit()])
+ assert.deepEqual(ui.calls,[{op:'save',items:[{kind:'term',id:'lighting',version:'v1',title:'新名称',text:'新正文',browseCategory:'构图',visualRole:mine.visualRole}]},'refresh'])
+ assert.deepEqual(ui.stored,['lighting']);assert.equal(ui.dialog.open,false)
+})
+test('缺分类及画面作用的旧词不套用筛选条件，可补齐后保存；冲突保留原稿',async t=>{
+ const ui=formFixture(t,0,'构图',{...mine,browseCategory:undefined,visualRole:undefined})
+ assert.equal(ui.fields.browseCategory.value,'');assert.equal(ui.fields.visualRole.value,'')
+ ui.fields.browseCategory.value='光线';ui.fields.visualRole.value='   ';await ui.submit()
+ assert.match(ui.feedback.textContent,/画面作用/);assert.deepEqual(ui.calls,[])
+ ui.fields.visualRole.value='区分明暗'
+ ui.ctx.api=async()=>{throw Error('原版本已变化')};await ui.submit()
+ assert.ok(ui.dialog.open);assert.match(ui.feedback.textContent,/版本/);assert.equal(ui.fields.visualRole.value,'区分明暗')
+ assert.throws(()=>workspace.openMaterial(ui.ctx,0,'',null,{...mine,scope:'public'}),/个人/)
+ assert.throws(()=>workspace.openMaterial(ui.ctx,0,'',null,{...mine,version:''}),/个人/)
+})
+test('回收站与历史版本可搜索小词画面作用，并在预览中安全显示',async()=>{
+ for(const trash of [true,false]){
+  const list={},actions={},menu={open:true,querySelector:q=>q==='[data-rc-list]'?list:null,addEventListener:(k,f)=>actions[k]=f}
+  let html=''
+  const ctx={menu,epoch:()=>0,esc:x=>String(x).replaceAll('<','&lt;'),showMenu:(title,body)=>{html=body},
+   api:async()=>({items:[{asset:{...mine,visualRole:'<柔化>阴影'},at:Date.now()},{asset:{...mine,title:'其他小词'},at:Date.now()}]})}
+  const recovery=workspace.createRecovery(ctx);await (trash?recovery.trash():recovery.versions(mine))
+  assert.match(html,/type="search"/);menu.oninput({target:{type:'search',value:'<柔化>'}})
+  assert.match(list.innerHTML,/原名称/);assert.doesNotMatch(list.innerHTML,/其他小词/)
+  await actions.click({target:{closest:()=>({dataset:{rc:'preview',i:0}})}})
+  assert.match(html,/画面作用：&lt;柔化>阴影/);assert.doesNotMatch(html,/<柔化>/)
+ }
+})
+test('词库新建小词继承当前分类，可修改且只提交一次；刷新后回传素材编号',async t=>{
+ const ui=formFixture(t,0,'光线');assert.equal(ui.fields.browseCategory.value,'光线')
+ ui.fields.browseCategory.value='构图';await Promise.all([ui.submit(),ui.submit()])
+ assert.deepEqual(ui.calls,[{op:'smart',action:'manual',title:'柔光',text:'  soft light  ',browseCategory:'构图',visualRole:'让照明过渡更柔和'},'refresh'])
+ assert.deepEqual(ui.stored,['t']);assert.equal(ui.dialog.open,false)
+})
+test('新建提示词仅收藏原文，重复不替换原图且保留弹窗，切库后禁止提交',async t=>{
+ const ui=formFixture(t,2,'');assert.match(ui.dialog.innerHTML,/type="file"/)
+ ui.ctx.api=async body=>{ui.calls.push(body);return {reused:true,item:{id:'p'}}}
+ await ui.submit();assert.equal(ui.calls[0].op,'favorite');assert.equal(ui.calls[0].text,'  soft light  ')
+ assert.match(ui.feedback.textContent,/已存在/);assert.ok(ui.dialog.open);assert.deepEqual(ui.stored,[])
+ ui.ctx.epoch=()=>1;await ui.submit();assert.equal(ui.calls.length,1)
+})
+test('超长提示词保留原稿并阻止保存，不静默截断粘贴内容',async t=>{
+ const ui=formFixture(t,2,'');ui.fields.text.value='字'.repeat(20001);await ui.submit()
+ assert.ok(ui.dialog.open);assert.match(ui.feedback.textContent,/20000/);assert.deepEqual(ui.calls,[])
+ assert.doesNotMatch(ui.dialog.innerHTML,/<textarea[^>]+maxlength/)
+})
+test('自定义小词缺少画面作用时保留输入并聚焦缺失项',async t=>{
+ const ui=formFixture(t,0,'光线');let focused=false
+ ui.fields.visualRole={value:'',focus:()=>focused=true};ui.ctx.api=async()=>{throw Error('请检查名称与正文，补充分类和具体画面作用。')}
+ await ui.submit();assert.ok(focused);assert.equal(ui.fields.text.value,'  soft light  ');assert.ok(ui.dialog.open)
+})
+test('全部或未分类不预填，取消不提交',async t=>{
+ const ui=formFixture(t,0,'未分类');assert.equal(ui.fields.browseCategory.value,'')
+ ui.fields.cancel.onclick();await ui.submit();assert.equal(ui.dialog.open,false);assert.deepEqual(ui.calls,[])
+})
 
 const id='liaichnoocimilefilmcambpdhllcjhd',url=`chrome-extension://${id}/panel.html`
 const site='http://192\x2e168.1.2:47823/',other='http://127.0.0.1:47823/'

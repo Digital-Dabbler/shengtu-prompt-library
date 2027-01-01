@@ -29,10 +29,10 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
  const {esc,icon,toast}=ctx
  const api=(action,fields={},options)=>ctx.api({op:'smart',action,...fields},options)
  const button=(action,label,cls='',disabled=false,id='')=>`<button type="button" data-action="${action}" data-id="${esc(id)}" class="${cls}"${disabled?' disabled':''}>${label}</button>`
- let generation=0,screen,draft,term,enabled,auto,error,current,focusNext=false
+ let generation=0,screen,draft,enabled,auto,imageAuto,error,current,focusNext=false
  const edits=new Map(),watches=new Map()
  let history=[]
- let collector,host,joint=false
+ let collector,host,joint=false,batchProgress=false
  let historyTop=0,homeTop=0,fromHistory=false
  let managing=false
  const chosen=new Set()
@@ -44,19 +44,26 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
   await api('preference',{auto:value})
   if(valid())auto=value
  }
+ async function setImageAuto(value){
+  const valid=activeCheck()
+  if(batchProgress)await api('preference',{imageAuto:value})
+  else toast('当前服务版本较旧，图片选项仅在本页生效。')
+  if(valid())imageAuto=value
+ }
  function startCollector(){
   host=root.ownerDocument.createElement('div')
   collector=createCollect(host,ctx,{api,highQuality,activeCheck,watch,finished,createPics,setAuto,joint:()=>joint,
+   imageAuto:()=>imageAuto,setImageAuto,batchProgress,
    observe:jobs=>{history=[...jobs,...history.filter(old=>!jobs.some(j=>j.group===old.group))];batch.observe(history)},enabled:()=>enabled,auto:()=>auto,
    view:job=>job.group?run(active=>loadHistory(active,job.group)):resume(job.id),
-   history:()=>run(loadHistory),manual:()=>render('manual')})
+   history:()=>run(loadHistory)})
  }
  const batch=createBatch?.(root,ctx,{api,button,run,activeCheck,highQuality,watch,showJob,render,feedback,inlineHistory:!!createCollect,
   editedText:id=>edits.get(id)?.text,
   home(files){
    if(files?.includes(draft.file)&&!draft.text.trim())draft=empty()
    focusNext=true;render('home')
-  },auto:()=>auto,enabled:()=>enabled,screen:()=>screen,
+   },auto:()=>auto,imageAuto:()=>imageAuto,enabled:()=>enabled,screen:()=>screen,
   history:()=>history,setHistory:jobs=>{history=jobs}})
  function activeCheck(){
   const ticket=generation,epoch=ctx.epoch()
@@ -81,25 +88,20 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
   collector?.dispose();collector=null
    history=[]
   historyTop=homeTop=0;fromHistory=false;endManage()
-  current=null;edits.clear();draft=empty();term=empty();enabled=auto=false;error=''
+   current=null;edits.clear();draft=empty();enabled=auto=imageAuto=batchProgress=false;error=''
   if(!createCollect)render('home')
   const active=activeCheck()
   try{
    const settings=await api('settings');if(!active())return
-   enabled=settings.enabled===true;auto=enabled&&settings.auto!==false;joint=settings.joint===true
+    enabled=settings.enabled===true;auto=enabled&&settings.auto!==false;joint=settings.joint===true
+    batchProgress=typeof settings.imageAuto==='boolean'
+    imageAuto=(settings.imageAuto??settings.auto)!==false
     if(!createCollect&&screen==='home')render()
   }catch(e){if(active()&&!e.stale){error='暂时无法读取模型设置，仍可普通收录。';if(!createCollect)render()}}
   if(createCollect&&active()){startCollector();render('home');if(error)toast(error)}
  }
  const titleField=(x,label)=>`<input name="title" aria-label="${label}" maxlength="120" placeholder="${label}" value="${esc(x.title)}">`
  const textField=(x,label)=>`<label class="rv-field">${label}<textarea name="text" rows="5">\n${esc(x.text)}</textarea></label>`
- function manual(){
-  const options=ctx.categories().map(k=>`<option${k===term.browseCategory?' selected':''}>${esc(k)}</option>`).join('')
-  return titleField(term,'小词名称')+textField(term,'正文')+
-   (term.needsCategory?`<label>分类<select name="browseCategory"><option value="">请选择分类</option>${options}</select></label>
-    <label>它让画面有什么变化？<input name="visualRole" maxlength="500" value="${esc(term.visualRole||'')}"></label>`:'')+
-   `<div class="rv-actions">${button('saveTerm','收录小词','rv-primary')}</div>`
- }
  const photo=src=>button('zoom',`<img src="${esc(src)}" alt="图片预览">`,'rv-photo')
  function actions(){
   const image=!!draft.preview,text=!!draft.text.trim()
@@ -112,9 +114,9 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
    (draft.preview?photo(draft.preview)+`<div class="rv-bar"><small>只保存预览图</small>${button('file','换图')}${batch?button('append','继续加图'):''}${button('remove','移除图片')}</div>`:
     button('file',icon('image')+'<strong>添加图片（可选）</strong><small>点击、拖入或粘贴图片</small>','rv-drop'))+
    `<label class="sm-auto"><input type="checkbox" name="auto"${auto?' checked':''}${enabled?'':' disabled'}>收录时自动提取小词</label>
-    <p class="rv-note">${enabled?'开启后收录会把正文发给模型，反推时默认勾选小词。反推会发送高清图，不会覆盖原稿。两项都可能产生费用。':'尚未授权使用模型，仍可普通收录。'}</p>`+
-   `<div class="rv-actions" data-submit>${actions()}</div><small>有正文时可按 Ctrl + Enter 收录</small>`+
-   (batch?button('batch','批量粘贴','sm-manual')+batch.progress():'')+button('manual','手动添加小词','sm-manual')
+    <p class="rv-note">${enabled?'文字提取会发送正文，图片反推会发送高清图，均可能产生费用。保存反推已有小词不另收费。':'尚未授权使用模型，仍可普通收录。'}</p>`+
+   `<div class="rv-actions" data-submit title="有正文时可按 Ctrl + Enter 收录">${actions()}</div>`+
+   (batch?button('batch','批量粘贴','sm-manual')+batch.progress():'')
  }
  const jobKind=job=>job.kind==='text'?'文字提词':'图片反推'
  const status={queued:'正在排队',running:'正在处理',done:'已完成',failed:'未完成',cancelled:'已取消'}
@@ -165,7 +167,7 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
   forget(done);endManage();render();toast(`已删除 ${done.length} 条任务记录`)
  }
  async function loadHistory(active,group){
-   const {jobs}=await api('list');if(!active())return
+   const jobs=batch?.listHistory?await batch.listHistory():(await api('list')).jobs;if(!active())return
    history=jobs;batch?.observe(jobs);render('history')
    if(group&&jobs.some(j=>j.group===group))root.querySelector(`[data-history-group="${group}"]`)?.scrollIntoView({block:'start'})
   for(const job of jobs)if(pending(job)&&!job.group)watch(job.id)
@@ -213,7 +215,7 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
   if(pending(job))watch(job.id)
   if(job.savedId||collector&&job.undone)edits.delete(job.id)
   else if(!(collector&&fromHistory)&&job.kind==='image'&&job.state==='done'&&!edits.has(job.id)){
-   edits.set(job.id,{text:job.text,title:job.title,selected:(job.terms||[]).map(()=>auto)})
+    edits.set(job.id,{text:job.text,title:job.title,selected:(job.terms||[]).map(()=>imageAuto)})
   }
   render('result')
  }
@@ -262,7 +264,7 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
     return (preview?photo(preview):'')+`<h3>${esc(current.title||jobKind(current))} · ${status[current.state]}</h3>${note}${saved}${additions}<div class="rv-actions">${actions}</div>`
   }
    if(collector)return photo(preview)+textField(x,'提示词（可修改）')+
-    `<label class="sm-auto"><input type="checkbox" name="auto"${auto?' checked':''}>提取小词</label><div class="rv-actions">${button('copy','复制')}${button('save','收录','rv-primary')}</div>`+remove
+     `<label class="sm-auto"><input type="checkbox" name="imageAuto"${imageAuto?' checked':''}>保存已有小词（不另收费）</label><div class="rv-actions">${button('copy','复制')}${button('save','收录','rv-primary')}</div>`+remove
    const choices=terms.map((t,i)=>`<label class="rv-term"><input type="checkbox" name="selected" value="${i}"${x.selected[i]?' checked':''}><span>${esc(t.title)}<small>${esc(t.text)}</small></span></label>`).join('')
   return (preview?photo(preview):'')+textField(x,'提示词（可修改）')+titleField(x,'名称（选填）')+
    (terms.length?`<label class="sm-auto"><input type="checkbox" name="all"${x.selected.every(Boolean)?' checked':''}>同时收录全部小词</label>
@@ -272,7 +274,7 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
  async function saveResult(active){
   const {id}=current,{text,title,selected}=edits.get(id)
   if(!text.trim())throw Error('请先填写提示词。')
-   const saved=await api('collect',{id,text,title,...(collector?{auto}:{}),selected:selected.flatMap((yes,i)=>(collector?auto:yes)?[i]:[])})
+   const saved=await api('collect',{id,text,title,...(collector?{auto:imageAuto}:{}),selected:selected.flatMap((yes,i)=>(collector?imageAuto:yes)?[i]:[])})
   if(!active())return
   if(!saved.batch)toast('已收录过，未重复添加。')
   edits.delete(id);current=null
@@ -292,7 +294,7 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
    if(error){toast(error);error=''}
    return
   }
-  const heading={home:'收录提示词',batch:'批量收录',manual:'手动添加小词',history:'任务历史',result:current&&jobKind(current)}[screen]
+  const heading={home:'收录提示词',batch:'批量收录',history:'任务历史',result:current&&jobKind(current)}[screen]
   const backHistory=collector&&fromHistory&&['result','batch'].includes(screen)
   const backLabel=backHistory?'返回历史':'返回收录'
   const back=screen==='home'?'':`<button type="button" data-action="${backHistory?'history':'home'}" class="sm-back" title="${backLabel}" aria-label="${backLabel}">${icon('back')}</button>`
@@ -300,7 +302,7 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
   const available=list&&managing?new Set(selectable().map(j=>j.id)):new Set()
   if(managing)for(const id of chosen)if(!available.has(id))chosen.delete(id)
   const controls=list&&managing?`<div class="sm-manage">${button('selectAll',chosen.size===available.size&&chosen.size?'取消全选':'全选','',!available.size)}<small role="status">已选 ${chosen.size} 条</small>${button('deleteSelected','删除','sm-danger',!chosen.size)}</div>`:''
-  const content={manual,history:records,result,home,batch:()=>batch.content()}[screen]()
+  const content={history:records,result,home,batch:()=>batch.content()}[screen]()
   const right=list?button('manage',managing?'完成':'管理','sm-manage-toggle',!history.length&&!managing):
    !checking()&&!backHistory&&['home','result','batch'].includes(screen)?button('history',icon('history')+'历史'):''
   const bar=back+`<h2>${checking()?'收录详情':heading}</h2>`+right
@@ -309,23 +311,11 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
   if(collector&&screen==='history')root.scrollTop=historyTop
   if(error)root.scrollTop=0
  }
- async function saveTerm(active){
-  const {title,text,browseCategory,visualRole}=term
-  if(!title.trim()||!text.trim())throw Error('请填写小词名称和正文。')
-  if(term.needsCategory&&(!browseCategory||!visualRole?.trim()))throw Error('请选择分类，并说明它让画面有什么变化。')
-  try{
-   const result=await api('manual',{title,text,...(browseCategory?{browseCategory,visualRole}:{})})
-   if(!active())return
-   if(!result.added)toast('已收录过这个小词。')
-   term=empty();focusNext=true;render('home')
-  }catch(e){if(active()&&e.message.includes('分类'))term.needsCategory=true;throw e}
-  await ctx.refresh()
- }
  async function reverse(active,save){
   if(!enabled||!draft.file)return
-  if(save&&(!await ctx.confirm('反推并收录？','会把高清图片发送给模型，可能产生费用。完成后自动收录提示词'+(auto?'和小词。':'。'))||!active()))return
+   if(save&&(!await ctx.confirm('反推并收录？','会把高清图片发送给模型，可能产生费用。完成后自动收录提示词'+(imageAuto?'和小词。':'。'))||!active()))return
   const image=await highQuality(draft.file);if(!active())return
-  const job=await api('reverse',{image,preview:draft.preview,title:draft.title,...(save?{save:true,auto}:{})})
+   const job=await api('reverse',{image,preview:draft.preview,title:draft.title,...(save?{save:true,auto:imageAuto}:{})})
   if(!active())return
   if(!save){draft.source=job.id;draft.sourceTitle=draft.title;return showJob(job)}
   if(pending(job)){
@@ -401,8 +391,6 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
    }
    case 'save':return run(saveResult)
    case 'home':return render('home')
-   case 'manual':return render('manual')
-   case 'saveTerm':return run(saveTerm)
    case 'collect':return run(collect)
   }
  }
@@ -414,9 +402,9 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
  root.oninput=e=>{
   if(screen==='batch')return batch.input(e.target)
   const {name,value}=e.target
-  const x=screen==='manual'?term:screen==='result'?edits.get(current.id):draft
+  const x=screen==='result'?edits.get(current.id):draft
   const toggle=screen==='home'&&name==='text'&&!!x.text.trim()!==!!value.trim()
-  if(['title','text','browseCategory','visualRole'].includes(name))x[name]=value
+  if(['title','text'].includes(name))x[name]=value
   if(toggle){
    const bar=root.querySelector('[data-submit]');if(bar)bar.innerHTML=actions()
   }
@@ -446,8 +434,8 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
    if(screen==='batch'||collector&&screen==='history')return batch.change(e.target)
   const {name,value,type,files,checked}=e.target
   if(type==='file')return upload(files,!!draft.file&&!e.target.multiple)
-  if(name==='auto'&&enabled)return run(async active=>{
-   await api('preference',{auto:checked});if(active()){auto=checked;render()}
+   if(name==='imageAuto'||name==='auto'&&enabled)return run(async active=>{
+    await (name==='imageAuto'?setImageAuto:setAuto)(checked);if(active())render()
   })
   if(name==='all'||name==='selected'){
    const {selected}=edits.get(current.id)

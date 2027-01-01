@@ -41,11 +41,17 @@ export function openPlan({api,initial={},onSaved}) {
   closePlan();
   const dialog=active=el('dialog');
   const editing=initial.scope==='mine';
-  const heading=editing?'编辑我的方案':initial.scope==='public'?'另存为私人方案':'保存为方案';
+  const heading=editing?'编辑我的方案':initial.scope==='public'?'另存为私人方案':initial.text?'保存为方案':'新建方案';
   dialog.setAttribute('aria-label',heading);
   const form=el('form'),fields=el('fieldset');
   form.autocomplete='off';
   form.append(el('h2',heading),el('small','固定内容将按原文和顺序保留。只保存到我的方案。'),fields);
+  if(editing&&initial.refs?.length){
+    fields.append(el('p','旧方案仍引用下列小词。请核对当前词文，把需要的内容放进固定正文，保存后解除编号依赖。'));
+    for(const term of initial.legacyTerms??[])fields.append(el('p',`${term.title}：${term.text}`));
+    const label=el('label'),box=el('input');box.type='checkbox';box.required=true;
+    label.append(box,' 我会核对下方正文，保存后以它为准');fields.append(label);
+  }
   const inputs={};
   for(const [key,label,maxLength] of [['title','方案名称',120],['text','固定内容',20000],['avoid','避免出现（选填）',2000],['usage','使用说明（选填）',2000]]) {
     const wrapper=el('label',label);
@@ -99,17 +105,20 @@ export function openPlan({api,initial={},onSaved}) {
     item.title=item.title.trim();
     if(!item.title || !item.text.trim()) {error.textContent='请填写名称和固定内容。';return;}
     if(editing)Object.assign(item,{id:initial.id,version:initial.version});
-    if(!initial.id && Array.isArray(initial.refs))item.refs=[...initial.refs];
+    if(editing&&initial.refs?.length){
+      item.frozen=true;item.refVersions=(initial.legacyTerms??[]).map(x=>x.version);
+    }
     saving=fields.disabled=save.disabled=cancel.disabled=true;
     error.textContent='正在保存…';
-    try {await api({op:'save',items:[item]});}
+    let result;
+    try {result=await api({op:'save',items:[item]});}
     catch(e){
       error.textContent=e instanceof TypeError?'连接中断，请核对方案列表。':e.message;
       saving=fields.disabled=save.disabled=cancel.disabled=false;
       return;
     }
     if(active!==dialog)return;
-    closePlan();onSaved?.();
+    closePlan();onSaved?.(result);
   };
   dialog.append(form);document.body.append(dialog);dialog.showModal();inputs.title.focus();
   return dialog;

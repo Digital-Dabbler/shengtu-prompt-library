@@ -33,9 +33,8 @@ export function linkWeb(ctx,dock){
  }
  const account=$('account'),group=document.createElement('div'),button=document.createElement('button')
  group.style.cssText='display:flex;align-items:center;gap:4px;flex:none'
- button.type='button';button.title='在网页中打开';button.setAttribute('aria-label',button.title)
- button.style.cssText='width:32px;height:32px;padding:8px;color:var(--muted)'
- button.innerHTML='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3h7v7M21 3 10 14M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>'
+ button.type='button';button.title='打开网页版';button.setAttribute('aria-label',button.title)
+ button.className='pr-button';button.innerHTML=ctx.icon('browser')
  account.before(group);group.append(button,account)
  button.onclick=async()=>{
   button.disabled=true

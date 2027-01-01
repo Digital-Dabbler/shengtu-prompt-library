@@ -52,7 +52,7 @@ export function mountReverse(el,ctx) {
   function result(x){
     return `<div class="rv-bar"><h3>完整提示词</h3>${button('edit',x.editing?'完成':'编辑',x.editing?'check':'edit')}</div>
       ${x.editing?`<textarea aria-label="编辑提示词" maxlength="3000" rows="7">${esc(x.text)}</textarea>`:`<p class="rv-text">${esc(x.text)}</p>`}
-      <div class="rv-actions">${button('copy','复制','copy')}${button('save','收录','inbox',0,'rv-primary')}${button('add','给小库','plus')}</div>
+      <div class="rv-actions">${button('copy','复制','copy')}${button('save','收录','inbox',0,'rv-primary')}${ctx.referenceButton(x,true,'data-action')}</div>
       ${button('terms',`提取小词（${x.terms.length}）`,x.open?'up':'down',0,'rv-toggle')}
       ${x.open?`<small>来自原始示例，按需收录</small>${x.terms.map(([title,text],i)=>`<div class="rv-term"><span><strong>${title}</strong><small>${text}</small></span>${button('term','收录','inbox',i)}</div>`).join('')}`:''}`;
   }

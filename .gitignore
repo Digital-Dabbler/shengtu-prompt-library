@@ -131,6 +131,7 @@
 !/server/spaces/smart.mjs
 !/server/spaces/storage.mjs
 !/server/spaces/submissions.mjs
+!/server/spaces/term-draft.mjs
 !/server/spaces/upload713.mjs
 !/server/spaces/vault712.mjs
 !/shared/adjust.mjs

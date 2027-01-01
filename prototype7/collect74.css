@@ -5,7 +5,19 @@
 #reverse .c74-nav { margin-bottom:8px; flex-wrap:wrap; }
 #reverse .c74-nav button { font-weight:600; padding:4px 12px; }
 #reverse .c74-nav [aria-pressed=true] { background:var(--soft); color:var(--accent); }
-#reverse .c74-nav [data-c74=history] { margin-left:auto; font-weight:400; padding-inline:8px; }
+#reverse .c74-nav [data-c74=images] { margin-right:auto; }
+#reverse .c74-nav :is([data-c74=clear],[data-c74=history]) { font-weight:400; padding-inline:8px; }
+#reverse .c74-nav [data-count] { font-size:12px; font-variant-numeric:tabular-nums; }
+#reverse .c74 :is([data-count],[data-submit-count]):empty, #reverse .c74-nav [hidden], #reverse .c74 [data-cost]:empty { display:none; }
+@media(max-width:352px){ #reverse .c74-nav button[data-c74] { padding-inline:4px; } }
+#reverse .c74-submit { position:relative; border-radius:8px; }
+#reverse .c74-submit [role=tooltip] {
+ display:none; pointer-events:none; white-space:nowrap; position:absolute; z-index:2;
+ bottom:calc(100% + 4px); left:50%; transform:translateX(-50%);
+ background:var(--ink); color:var(--paper); border-radius:6px; padding:4px 8px; font-size:12px; line-height:16px;
+}
+#reverse .c74-submit:focus-within [role=tooltip] { display:block; }
+@media(hover:hover){ #reverse .c74-submit:hover [role=tooltip] { display:block; } }
 #reverse .c74-option { margin-block:4px 12px; }
 #reverse .c74-option label { gap:8px; cursor:pointer; }
 #reverse .c74-option [data-c74=info] { font-size:16px; }

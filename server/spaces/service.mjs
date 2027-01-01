@@ -1,15 +1,15 @@
 // 隔离演练专用。账号和本库负责人由服务端会话绑定，不能来自操作参数。
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { apply, undo, undoIntake, restoreIntakeTerm } from './ledger.mjs';
+import { apply, undo, undoIntake, restoreIntakeTerm, restorePlan } from './ledger.mjs';
 import { executeBatch } from './batch72.mjs';
 import { personal } from './personal.mjs';
 import { review,undoPublication } from './review.mjs';
 import { exampleQueue,submitText } from './submissions.mjs';
 import { organize,finished,reverseRecord } from './organize.mjs';
 import { attach,authorizeImage,publishImages,readImage,readSubmissionImage,planCover } from './media.mjs';
-import { planFields } from './plans.mjs';
-import { prepareTerms,termKeys,promptTitle,usedTerms } from './smart-terms.mjs';
+import { planFields,privatePlanFields } from './plans.mjs';
+import { prepareTerms,promptTitle,termEditFields } from './smart-terms.mjs';
 import catalog from '../../data/categories.json' with {type:'json'};
 import { fingerprint } from '../../shared/adjust.mjs';
 import { samples } from '../../shared/samples.mjs';
@@ -44,7 +44,8 @@ function view(assets,scope,includeCover=true) {
     check(uuid.test(x.id) && uuid.test(x.version) && x.refs.every(id=>ids.has(id)),'资产版本或引用无效');
     const category=x.browseCategory?{browseCategory:x.browseCategory}:{};
     const cover=x.kind==='plan' && includeCover && scope==='mine' && x.cover ? {cover:x.cover}:{};
-    return {...content(x),...planFields(x),...cover,...category,id:x.id,version:x.version,scope,refs:x.refs,snapshots:(x.snapshots??[]).map(content)};
+    const fields=scope==='mine'?privatePlanFields(x):planFields(x);
+    return {...content(x),...fields,...cover,...category,id:x.id,version:x.version,scope,refs:x.refs,snapshots:(x.snapshots??[]).map(content)};
   });
 }
 function commit(store, changes) {
@@ -56,41 +57,61 @@ function commit(store, changes) {
     }
   });
 }
-function prepare(item,mine,shared) {
+function markItem(panel,{id,seen,star}){
+  const mark=(panel[id]??={});
+  if(seen===true)mark.seen=true;
+  if(typeof star==='boolean')mark.star=star;
+}
+const termOrigins=new Set(['手动新增','文字提词','图片反推','小库新增','小库拆词']);
+// 只装饰本人可见的词条；列表不传引文，也不根据名称或公共副本补链接。
+function addTermMetadata(row,asset,prompts,detail){
+  const {source,status,visualRole}=asset;
+  const quote=typeof source?.quote==='string'?source.quote:'';
+  row.termMetadata=true;
+  row.visualRole=visualRole??'';
+  row.termStatus=status??'';
+  row.termOrigin=termOrigins.has(source?.origin)?source.origin:'';
+  row.hasQuote=!!quote.trim();
+  if(detail)row.termQuote=quote;
+  if(typeof source?.promptTitle==='string')row.sourceTitle=source.promptTitle;
+  if(prompts.has(source?.promptId)){
+    row.promptId=source.promptId;
+    if(source.promptVersion)row.sourcePromptVersion=source.promptVersion;
+  }
+}
+function prepare(item,mine,shared,editTerm) {
   const previous=mine.find(x=>x.id===item.id);
   if(item.id!==undefined) check(previous && previous.kind===item.kind);
   check(previous?.kind!=='prompt','完整提示词保留原文，请到详情修改标题或图片');
-  const refs=item.refs??previous?.refs??[];
+  const refs=item.refs??[];
   check(Array.isArray(refs) && (!refs.length || item.kind==='plan'),'只有方案能引用小词');
-  const asset={...content(item),...planFields(item,previous),refs:[],snapshots:[...(previous?.snapshots??[])]};
+  const asset={...content(item),...privatePlanFields(item,previous),refs:[],snapshots:[...(previous?.snapshots??[])]};
   if(item.kind==='plan') {
     const cover=item.cover===undefined?previous?.cover:planCover(item.cover);
     if(cover) asset.cover=cover;
-    if(refs.length) {
-      const local=new Map(mine.filter(x=>x.kind==='term').map(x=>[x.id,x]));
-      const published=new Map(shared.filter(x=>x.kind==='term').map(x=>[x.id,x]));
-      const terms=refs.map(id=>{
-        const term=local.get(id)??published.get(id);
-        check(term,'引用的小词不存在或已撤回');
-        return term;
-      });
-      // 旧请求只给了引用和说明，尚无完整固定正文，仍执行原有引用保护。
-      const fixed=item.frozen===true || ['avoid','usage','styleText'].some(k=>k in item) || terms.every(t=>item.text.includes(t.text));
-      if(fixed) asset.snapshots=terms.map(content);
-      else for(const term of terms) {
-        if(local.has(term.id)) asset.refs.push(term.id);
-        else asset.snapshots.push(content(term));
+    if(refs.length&&!item.frozen&&!['avoid','usage','styleText'].some(k=>k in item)){
+      const terms=new Map([...mine,...shared].filter(x=>x.kind==='term').map(t=>[t.id,t.text]));
+      check(refs.every(id=>terms.has(id)&&item.text.includes(terms.get(id))),'旧方案缺少可核实的正文，请先核对固定内容');
+    }
+    if(previous?.refs?.length){
+      if(item.frozen!==true)asset.refs=[...previous.refs];
+      else {
+        const local=new Map(mine.filter(x=>x.kind==='term').map(t=>[t.id,t]));
+        check(Array.isArray(item.refVersions)&&item.refVersions.length===previous.refs.length&&
+          previous.refs.every((id,i)=>local.has(id)&&local.get(id).version===item.refVersions[i]),
+          '旧方案的小词版本已变化，请重新打开并核对固定内容');
       }
     }
   }
   if(previous) Object.assign(asset,{id:item.id,version:item.version});
-  if(previous?.source) {
-    asset.source=previous.source;
-    asset.status=asset.text===previous.text && asset.title===previous.title?previous.status:'machine-only';
-  }
   if(previous?.kind==='term') {
-    if(previous.browseCategory) asset.browseCategory=previous.browseCategory;
-    if(previous.visualRole) asset.visualRole=previous.visualRole;
+    Object.assign(asset,termEditFields(editTerm?item:{},previous));
+    if(previous.aliases)asset.aliases=previous.aliases;
+  }
+  if(previous?.source) asset.source=previous.source;
+  if(previous?.status){
+    const changed=['title','text','browseCategory','visualRole'].some(k=>asset[k]!==previous[k]);
+    asset.status=changed?'machine-only':previous.status;
   }
   return asset;
 }
@@ -165,6 +186,7 @@ function smartSave(request,state,actor,shared,mine,present,persist) {
   const {terms,sourceId,text,title,image,parent}=request;
   check(typeof sourceId==='string' && sourceId.trim() && Array.isArray(terms) && terms.every(t=>t?.kind==='term' && t.status==='machine-only'),'请重新核对整理任务');
   const source=smartSource(request);
+  if(['手动新增','文字提词','图片反推'].includes(request.termOrigin))source.origin=request.termOrigin;
   const {items,duplicates,rejected}=prepareTerms(terms,[...state.assets,...shared],{manual:true});
   check(!rejected,'请核对小词正文、分类和视觉职责');
   const entries=items.map(({quote,status,...term})=>({...term,status,source:{...source,quote},refs:[],snapshots:[]}));
@@ -186,7 +208,7 @@ function smartSave(request,state,actor,shared,mine,present,persist) {
     const entry=favoriteEntry({text,title});
     prompt=mine.find(x=>x.text.trim()===entry.text.trim());
     if(!prompt){
-      entry.source={origin:'智能收录',...source};
+      entry.source={...source,origin:'智能收录'};
       entry.status='machine-only';
       if(image!==undefined) attach(entry,image,actor.account,extra);
       entries.unshift(entry);
@@ -208,33 +230,11 @@ function smartSave(request,state,actor,shared,mine,present,persist) {
     if(text && !prompt) prompt=event.changes[0].after;
     // 账本和当前内容各自持有快照，关联新分配的提示词编号时保持两份一致。
     if(prompt) for(const row of [...next.assets.slice(state.assets.length),...event.changes.map(c=>c.after)]) {
-      if(row.kind==='term') row.source.promptId=prompt.id;
+      if(row.kind==='term') Object.assign(row.source,{promptId:prompt.id,promptVersion:prompt.version,promptTitle:prompt.title});
     }
     persist(next,extra);
   } else if(renamed) persist(state);
   return {item:prompt?present(prompt):null,batch,reused,added:items.length,reusedTerms:duplicates,newTerms};
-}
-
-// 本次改动后仍有其他收录依赖原词时，不允许助手破坏复用关系。
-function protectBatchTerms(store,account,state,next) {
-  const remaining=new Map(next.assets.map(x=>[x.id,x]));
-  const changed=state.assets.filter(x=>x.kind==='term'&&remaining.get(x.id)?.text!==x.text);
-  if(!changed.length) return;
-  const data=store.read(`members/${account}/data/smart.json`,{jobs:[]});
-  const used=usedTerms(data,remaining,()=>false);
-  for(const term of changed){
-    if(!termKeys(term).some(key=>used.has(key))) continue;
-    const other=usedTerms(data,remaining,j=>j.id?j.id===term.source?.sourceId:j.savedId===term.source?.promptId);
-    check(!termKeys(term).some(key=>other.has(key)),'小词已被其他收录复用，不能删除或替换正文');
-  }
-}
-
-function protectReused(state,jobs,batch,ids) {
-  const current=new Set(state.assets.map(a=>a.id));
-  const used=usedTerms(jobs,current,j=>j.batch===batch.id);
-  for(const c of batch.changes)if(!c.share&&!c.undone&&!c.before&&c.after?.kind==='term'&&(!ids||ids.includes(c.id))){
-    check(!termKeys(c.after).some(key=>used.has(key)),'小词已被其他收录复用，不能直接撤销');
-  }
 }
 
 // data 仅由账号内的 smart.dispatch 提供。凭据只记逐词撤回的批次和时间，不保存或接受客户端快照。
@@ -247,12 +247,9 @@ function smartTerm({action,id,termId,data},state,actor,shared,persist) {
     const batch=state.events.find(e=>e.id===job.batch && e.account===actor.account && e.executor==='person');
     const term=state.assets.find(x=>x.id===termId && x.kind==='term' && x.source?.sourceId===id);
     check(batch && term && batch.changes.some(c=>c.id===termId&&!c.before),'只能撤回这次收录新增的小词。');
-    protectReused(state,data,batch,[termId]);
     next=undo(state,actor,batch.id,[termId]);
     const change=next.events.find(e=>e.id===batch.id).changes.find(c=>c.id===termId);
     data.removedTerms.push({jobId:id,termId,batch:batch.id,at:change.undoneAt});
-    const keys=termKeys(term);
-    job.used=(job.used??[]).filter(key=>!keys.includes(key));
   } else {
     const receipt=data.removedTerms.find(r=>r.jobId===id && r.termId===termId);
     check(action==='restoreTerm' && receipt,'只能在撤回小词后的 8 秒内恢复。');
@@ -261,13 +258,12 @@ function smartTerm({action,id,termId,data},state,actor,shared,persist) {
     const term=next.assets.find(x=>x.id===termId);
     check(prepareTerms([term],[...state.assets,...shared],{manual:true}).items.length,'词库已有相同的小词，不能重复恢复。');
     job.batch=receipt.batch;
-    job.used=[...new Set([...(job.used??[]),...termKeys(term)])];
     data.removedTerms=data.removedTerms.filter(r=>r!==receipt);
   }
   job.newTerms=next.assets.filter(x=>x.kind==='term'&&x.source?.sourceId===id).map(({id,title})=>({id,title}));
   job.added=job.newTerms.length;
   if(job.reused&&!job.added)job.batch=null;
-  // 与词及账本一起提交，失败时不留下失效的复用关系。
+  // 撤回凭据、词和账本一起提交，历史使用记录不参与判断。
   persist(next,{[`members/${actor.account}/data/smart.json`]:data});
   return {items:next.assets};
 }
@@ -290,12 +286,13 @@ export function connect(store,account,owner,executor='person',delegate,{integrat
         if(value===undefined) return {value:panel[key]??null};
         if(key==='theme') check(['light','dark'].includes(value),'请选择浅色或深色');
         check(JSON.stringify(value).length<=20000,'偏好内容太长');
+        if(isDeepStrictEqual(panel[key],value))return {ok:true};
         panel[key]=value;
       } else {
         check(uuid.test(id) && [account,null].some(a=>store.read(paths(a)[0],[]).some(x=>x.id===id)));
-        const mark=(panel[id]??={});
-        if(request.seen===true) mark.seen=true;
-        if(typeof request.star==='boolean') mark.star=request.star;
+        const before={...panel[id]};
+        markItem(panel,request);
+        if(isDeepStrictEqual(before,panel[id]))return {ok:true};
       }
       commit(store,{[panelPath]:panel});return {ok:true};
     }
@@ -322,17 +319,20 @@ export function connect(store,account,owner,executor='person',delegate,{integrat
           if(panel[x.id]) Object.assign(x,panel[x.id]);
           if(dates.has(x.id)) x.added=dates.get(x.id);
         }
-        const visible=new Set(items.filter(x=>x.kind==='prompt').map(x=>x.id));
-        mine.forEach(({source,kind},i)=>{
-          if(visible.has(source?.promptId)) items[i].promptId=source.promptId;
-          if(kind==='prompt' && source?.sample) items[i].reverseSample=source.sample;
+      }
+      if(executor==='person'&&(op==='list'||op==='detail')){
+        const prompts=new Set(mine.filter(x=>x.kind==='prompt').map(x=>x.id));
+        mine.forEach((asset,i)=>{
+          if(op==='detail'&&asset.id!==id)return;
+          if(asset.kind==='term')addTermMetadata(items[i],asset,prompts,op==='detail');
+          if(op==='list'&&asset.kind==='prompt'&&asset.source?.sample)items[i].reverseSample=asset.source.sample;
         });
       }
       if(op==='detail') {
         const found=items.find(x=>x.id===id); check(found); return found;
       }
       const q=String(request.q??'').trim().toLowerCase();
-      return {items:items.filter(x=>[x.title,x.text,x.browseCategory,x.avoid,x.usage,x.styleText].some(s=>s?.toLowerCase().includes(q)))};
+      return {items:items.filter(x=>[x.title,x.text,x.browseCategory,x.visualRole,x.avoid,x.usage,x.styleText].some(s=>s?.toLowerCase().includes(q)))};
     }
     // 每次请求重新核验，旧窗口持有的令牌不延长审核权。
     const policy=store.read(policyPath,{rule:'',delegate:null});
@@ -366,14 +366,45 @@ export function connect(store,account,owner,executor='person',delegate,{integrat
     if(op===approved){
       check(integrated&&executor==='person'&&scope==='mine');
       if(!approvedUndo){
-        const {next,result,updatedQueue}=executeBatch(request.items,{
-          state,actor,shared:store.read(paths(null)[0],[]),content,categoryNames,
-          queue:request.items?.some?.(x=>x?.action==='share')?store.read(queuePath,[]):null,
-          verifyImage:x=>readImage(store,x,account),
+        const {items}=request;
+        check(Array.isArray(items)&&items.length>0&&items.length<=100,'每批请确认1至100项');
+        const shared=store.read(paths(null)[0],[]),extra={},stars=new Set(),assets=[],results=[];
+        // 收藏和偏好属于个人设置，不伪造素材版本。所有文件最终只提交一次。
+        for(const item of items){
+          const {action,id,kind,version,title,star}=item;
+          if(action==='star'){
+            check(!stars.has(item.id)&&!items.some(x=>x.id===item.id&&x.action==='delete'),'不能重复收藏或同时删除同一条素材');
+            stars.add(id);
+            const panel=extra[panelPath]??=store.read(panelPath,{});
+            const asset=state.assets.find(x=>x.id===id)??shared.find(x=>x.id===id);
+            check(asset&&asset.version===version&&asset.kind===kind&&typeof star==='boolean'&&
+              item.before?.star===!!panel[id]?.star&&star!==item.before.star,'素材或收藏状态已变化，请重新核对');
+            markItem(panel,{id,star});
+            results.push({action,id,title,kind});
+          }else if(action==='preference'){
+            const memory=store.read(memoryPath,{});
+            check(!extra[memoryPath]&&item.before?.text===(memory.preference??''),'偏好已变化或重复修改，请重新核对');
+            extra[memoryPath]=personal({op:'preference',text:item.text},state,shared,[],memory,account,true).memory;
+            results.push({action,title});
+          }else{
+            assets.push(item);results.push(null);
+          }
+        }
+        if(!assets.length){
+          commit(store,extra);
+          return {ok:true,batch:null,items:results,undoable:false};
+        }
+        const staged={read:path=>extra[path]??store.read(path)};
+        const {next,result,updatedQueue}=executeBatch(assets,{
+          state,actor,shared,content,extra,
+          queue:assets.some(x=>x.action==='share')?store.read(queuePath,[]):null,
+          verifyImage:x=>readImage(staged,x,account),
         });
-        protectBatchTerms(store,account,state,next);
-        persist(next,updatedQueue?{[queuePath]:updatedQueue}:{});
-        return result;
+        if(updatedQueue)extra[queuePath]=updatedQueue;
+        persist(next,extra);
+        if(assets.length===items.length)return result;
+        let index=0;
+        return {...result,items:results.map(row=>row??result.items[index++]),undoable:false};
       }
       request=request.items[0];
       check(request.scope===undefined||request.scope==='mine');
@@ -452,7 +483,7 @@ export function connect(store,account,owner,executor='person',delegate,{integrat
       }
       if(op==='smartLinks') return {items:state.assets};
       if(op==='smartTerm') return smartTerm(request,state,actor,store.read(paths(null)[0],[]),persist);
-      if(op==='smartUndo') return persist(undoIntake(state,actor,request.batches,request.protectedIds));
+      if(op==='smartUndo') return persist(undoIntake(state,actor,request.batches));
     }
     if(['prompts','favorite','metadata','image','smartSave'].includes(op)) {
       check(executor==='person' && !publicWrite);
@@ -527,7 +558,7 @@ export function connect(store,account,owner,executor='person',delegate,{integrat
         const current=state.assets.find(x=>x.id===id);
         const trash=op==='trash';
         if(!trash) check(current,'素材已不存在，请刷新');
-        const items=[],seen=new Set(state.assets.map(x=>x.id));
+        const items=[],byId=new Map(state.assets.map(x=>[x.id,x])),seen=new Set(byId.keys());
         for(const event of state.events.toReversed()) for(const c of event.changes){
           if(c.undone) continue;
           if(trash){
@@ -542,12 +573,18 @@ export function connect(store,account,owner,executor='person',delegate,{integrat
             check(version===current.version,'素材已修改，请刷新后重试');
             if(old.imageId)readImage(store,old,account);
             // 按新修改写回，保留恢复前的版本，绝不采用客户端传来的快照。
-            return persist(apply(state,actor,[{...old,version}]));
+            return persist(apply(state,actor,[{...restorePlan(c,byId),version}]));
           }
-          const asset={...content(old),...planFields(old),id:old.id};
+          if(request.batch!==undefined&&(event.id!==request.batch||c.id!==id))continue;
+          const asset={...content(old),...privatePlanFields(old),id:old.id};
+          if(old.kind==='plan'&&old.refs?.length){
+            if(c.legacyWords)asset.legacyWords=c.legacyWords;
+            try{restorePlan(c,byId)}catch(e){asset.restoreIssue=e.message}
+          }
           if(request.cover!==false&&old.cover)asset.cover=old.cover;
           if(request.cover!==false&&old.imageId)asset.image=readImage(store,old,account);
           if(old.browseCategory)asset.browseCategory=old.browseCategory;
+          if(old.kind==='term'&&old.visualRole)asset.visualRole=old.visualRole;
           items.push({batch:event.id,at:event.at,asset});
         }
         check(op!=='restoreVersion','找不到这个版本，请刷新');
@@ -566,7 +603,6 @@ export function connect(store,account,owner,executor='person',delegate,{integrat
         if(integrated&&!isPublic&&batch?.changes.some(c=>!c.share&&!c.before&&c.after?.kind==='term')){
           const path=`members/${account}/data/smart.json`;
           const jobs=store.read(path,{jobs:[]});
-          protectReused(state,jobs,batch,request.ids);
           // 复用的正文不随本批撤回，不能仅靠正文仍在来判断是否允许恢复。
           if(jobs.removedTerms?.some(r=>r.batch===batch.id) && batch.changes.every(c=>c.undone||!request.ids||request.ids.includes(c.id))){
             jobs.removedTerms=jobs.removedTerms.filter(r=>r.batch!==batch.id);
@@ -581,7 +617,6 @@ export function connect(store,account,owner,executor='person',delegate,{integrat
           extra[queuePath]=submitText(input,queue,state.assets,store.read(paths(null)[0],[]),account,content).queue;
         };
         const next=undo(state,approvedUndo?{account,executor:'assistant'}:actor,request.batch,request.ids,withdraw);
-        if(approvedUndo||batch.executor==='assistant') protectBatchTerms(store,account,state,next);
         if(!approvedUndo) return persist(next,extra);
         const items=batch.changes.filter(c=>!c.undone&&(!request.ids||request.ids.includes(c.id)))
           .map(({id,title,before,after})=>({id,title,kind:(after??before).kind,action:'undo'}));
@@ -599,7 +634,7 @@ export function connect(store,account,owner,executor='person',delegate,{integrat
         check(executor==='person'||!request.items.some(x=>x.kind==='plan'),'保存方案需本人确认');
         const shared=store.read(paths(null)[0],[]);
         if(op==='collect') check(!publicWrite && executor==='person');
-        const entries=op==='collect'?collect(request,state.assets,shared):request.items.map(x=>prepare(x,state.assets,shared));
+        const entries=op==='collect'?collect(request,state.assets,shared):request.items.map(x=>prepare(x,state.assets,shared,executor==='person'&&!publicWrite));
         const reused=request.items.length-entries.length;
         if(!entries.length) return {items:[],batch:null,reused};
         const progress=op==='collect' && request.progress && reverseProgress(request,state,entries);

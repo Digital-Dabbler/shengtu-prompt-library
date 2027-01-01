@@ -1,7 +1,7 @@
 import {openPlan,closePlan} from '../shared/plan-editor.mjs';
 
 export function fromSelection(items){
-  return {text:items.map(m=>m.text).join('\n'),refs:items.filter(x=>x.kind==='term').map(x=>x.id),
+  return {text:items.map(m=>m.text).join('\n'),
     avoid:items.map(m=>m.avoid).filter(Boolean).join('、'),usage:items.map(m=>m.usage).filter(Boolean).join('\n')};
 }
 export function styleOnly(row){
@@ -36,15 +36,15 @@ export function planTools(ctx){
       dialog.append(actions);document.body.append(dialog);dialog.showModal();
     });
   }
-  function edit(initial={},done){
+  function edit(initial={},done,onCreated){
     close();const epoch=ctx.epoch();
     const dialog=openPlan({initial,api:body=>{
       if(epoch!==ctx.epoch())throw Error('资源库已切换，请重新打开方案。');
-      return ctx.api(body);
-    },onSaved:async()=>{
+      return ctx.api(body,{quiet:!!onCreated});
+    },onSaved:async result=>{
       if(epoch!==ctx.epoch())return;
       done?.();
-      try{await ctx.refresh();}
+      try{await ctx.refresh();if(epoch===ctx.epoch())onCreated?.(result.items[0].id,result);}
       catch{if(epoch===ctx.epoch())ctx.toast('方案已保存，列表刷新失败，请刷新页面核对。');}
     }});
     if(initial.hasVersions&&ctx.versions){

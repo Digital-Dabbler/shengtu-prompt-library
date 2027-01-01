@@ -1,4 +1,5 @@
 import {samples} from './samples.mjs';
+import {quoteButton} from './prompts.mjs';
 import {mark, propose, applyDraft, rollback} from './adjust.mjs';
 
 // 不传预览图、草稿状态、相似词或其他账号信息。
@@ -174,9 +175,9 @@ export function createReverse({api,confirm,addMaterial,savePlan,dismissed=[]}) {
     prompt.rows=5;
     const actions=row(button('复制全文',()=>copy(draft.prompt)),button('保存完整提示词',()=>save([{kind:'prompt',key:'prompt',title:draft.sample.title,text:draft.prompt.trim()}])));
     const id=generation;
-    if(addMaterial) actions.append(button('添加到小库',()=>{
+    if(addMaterial) actions.append(quoteButton(()=>{
       if(id!==generation || locked) return;
-      if(!draft.prompt.trim()) return notify('请先输入要添加的提示词。');
+      if(!draft.prompt.trim()) return notify('请先输入要引用的提示词。');
       addMaterial({kind:'reverse',title:draft.sample.title,text:draft.prompt});
     }));
     host.append(el('h2','完整提示词'),prompt,actions);
@@ -185,7 +186,7 @@ export function createReverse({api,confirm,addMaterial,savePlan,dismissed=[]}) {
       const panel=el('details','','rv-plan');
       const hide=()=>{if(id===generation){dismissed.push(tip.key);panel.remove();}};
       panel.append(el('summary',tip.existing?'有相似方案，可直接复用':'这组效果可以尝试存为方案'),el('p',tip.reason));
-      if(tip.existing)panel.append(el('p',tip.existing.text),button('复用已有方案',()=>{if(id===generation&&!locked){addMaterial(tip.existing);hide();}}));
+      if(tip.existing&&addMaterial)panel.append(el('p',tip.existing.text),quoteButton(()=>{if(id===generation&&!locked){addMaterial(tip.existing);hide();}},'引用已有方案到小库'));
       panel.append(button('预览并保存',()=>{if(id===generation&&!locked)savePlan(tip,hide);}),button('暂不需要',hide));host.append(panel);
     }
   }

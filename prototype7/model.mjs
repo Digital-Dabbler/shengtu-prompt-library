@@ -45,6 +45,31 @@ export function results(rows,{q='',source='',stars=false,category=''}){
  }
  return out
 }
+export function termReport(rows,categories){
+ const mine=rows.filter(x=>x.raw?.scope==='mine'&&x.raw.kind==='term')
+ const gaps=[],valid=new Set(categories)
+ for(const row of mine){
+  const {title,text,browseCategory,visualRole,termMetadata}=row.raw
+  if(!termMetadata)return {unavailable:true}
+  const missing=[]
+  if(!title?.trim())missing.push('名称')
+  if(!text?.trim())missing.push('正文')
+  if(!valid.has(browseCategory))missing.push('分类')
+  if(!visualRole?.trim())missing.push('画面作用')
+  if(missing.length)gaps.push({row,missing})
+ }
+ return {total:mine.length,gaps}
+}
+export function termSource(term,rows){
+ if(term.raw?.scope!=='mine'||!term.raw.promptId)return
+ return rows.find(x=>x.kind===2&&x.raw?.scope==='mine'&&x.id===term.raw.promptId)
+}
+export function termEvidence(quote,text=''){
+ const at=quote?text.indexOf(quote):-1
+ if(at<0)return escapeHTML(quote)
+ const left=[...text.slice(0,at)],right=[...text.slice(at+quote.length)]
+ return (left.length>40?'…':'')+escapeHTML(left.slice(-40).join(''))+'<mark>'+escapeHTML(quote)+'</mark>'+escapeHTML(right.slice(0,40).join(''))+(right.length>40?'…':'')
+}
 export function peekTitle({title,text}){
  // 聊天标题截取 24 个编码单元，收录页则合并空白后取 28 个字符。
  const compact=text.trim().replace(/\s+/gu,' ')
@@ -53,6 +78,7 @@ export function peekTitle({title,text}){
 }
 export function previewText(x){
  const esc=escapeHTML
+ if(x.kind===1)return `<p>${esc(planDetail(x).body)}</p>`
  if(x.kind===0)return `<span class="pr-category">${esc(x.category||'未分类')}</span><p>${esc(x.text)}${x.note?`<span class="pr-meaning">${esc(x.note)}</span>`:''}${x.avoid?`\n避免：${esc(x.avoid)}`:''}</p>`
  const title=peekTitle(x),body=[x.text,x.note,x.avoid&&'避免：'+x.avoid].filter(Boolean).join('\n')
  return `<p>${title?`<strong>${esc(title)}</strong> `:''}${esc(body)}</p>`
@@ -156,13 +182,38 @@ export async function copyText(text){
  }
 }
 
+// 旧方案只认独立句段的说明标记，不把“光线来源：…”当作附注。
+export function planDetail({text,raw}){
+ let body=text
+ const terms=[],sources=[]
+ const structured=raw?.planSources!==undefined||raw?.relatedTerms!==undefined
+ const markers=structured?[]:[...text.matchAll(/(?<=[。！？；\n])[^\S\n]*(库内已有对应小词可直接组合|关联小词|来源参考|来源)[：:]/gu)]
+ for(let i=markers.length-1;i>=0;i--){
+  const m=markers[i],value=body.slice(m.index+m[0].length).trim()
+  const prefix=body.slice(0,m.index).trimEnd()
+  if(!prefix||!value)break
+  if(m[1].startsWith('来源'))sources.unshift(value)
+  else terms.unshift(value)
+  body=prefix
+ }
+ if(raw?.relatedTerms)terms.push(raw.relatedTerms)
+ if(raw?.planSources)sources.push(raw.planSources)
+ return {body,terms:terms.join('\n'),sources:sources.flatMap(s=>s.split(/\r?\n|(?<=」)[、，, \t]*(?=「)/u)).map(s=>s.trim()).filter(Boolean)}
+}
+export function itemCopyText(x){
+ return x.kind===1?planDetail(x).body:x.text+(x.avoid?'\n避免：'+x.avoid:'')
+}
+
 const copyTimers=new WeakMap()
 export function copied(button){
  const state=copyTimers.get(button)??{children:[...button.childNodes]}
  clearTimeout(state.timer)
- button.replaceChildren('✓ 已复制')
+ const plan=button.dataset?.planCopy!==undefined
+ if(plan)button.dataset.planCopy='done'
+ else button.replaceChildren('✓ 已复制')
  state.timer=setTimeout(()=>{
-  button.replaceChildren(...state.children)
+  if(plan)button.dataset.planCopy=''
+  else button.replaceChildren(...state.children)
   copyTimers.delete(button)
  },1500)
  copyTimers.set(button,state)

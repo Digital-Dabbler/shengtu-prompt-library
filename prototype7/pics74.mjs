@@ -11,6 +11,7 @@ export function createPics(root,ctx,h){
  let disposed=false,serial=0,rows=[],saving=false,changing=false,asking=false,info=false,error=''
  const active=()=>!disposed&&ctx.epoch()===epoch
  const api=(action,fields)=>ctx.api({op:'smart',action,...fields})
+ const imageAuto=h.imageAuto??h.auto
  const busy=()=>saving||rows.some(r=>working(r)||r.sending||r.stopping)
  function mount(next){
   if(root)root.onclick=root.onchange=root.oninput=null
@@ -23,7 +24,7 @@ export function createPics(root,ctx,h){
   root.innerHTML='';render()
  }
  function dispose(){
-  disposed=true;for(const r of rows)clearTimeout(r.timer)
+  disposed=true;clearTimeout(timer)
   rows=[];mount(null)
  }
  function start(images){
@@ -78,7 +79,7 @@ export function createPics(root,ctx,h){
     if(r.state!=='upload')continue
     const {group,index,total,preview,title}=r
     r.sending=true
-    const job=await api('reverse',{image,preview,title,group,index,total,save:false,auto:h.auto(),progressOnly:true})
+     const job=await api('reverse',{image,preview,title,group,index,total,save:false,auto:imageAuto(),progressOnly:true})
     if(!active())return
     r.sending=false
     if(r.state==='cancelled'&&pending(job)){r.id=job.id;await cancelOne(r)}
@@ -88,30 +89,46 @@ export function createPics(root,ctx,h){
    }}
   }
  }
- function update(r,job){
+ function update(r,job,draw=true){
   r.id=job.id;r.state=job.state;r.error=job.error;r.title=job.title||r.title;r.misses=0
   if(ready(r)){r.text=job.text;r.picked=true;r.open=rows.length===1}
   if(pending(r))watch(r)
-  render()
+  if(draw)render()
  }
- function watch(r){r.timer=setTimeout(()=>poll(r),r.error?5000:1500)}
- async function poll(r){
-  if(!active()||!pending(r)||r.stopping)return
-  const timer=r.timer
+ // 每轮只查询仍在等待的图片。取消、移除或重试后，旧请求不再匹配该行。
+ let timer
+ function watch(r){
+  r.waiting=true
+  timer??=setTimeout(poll,r.error?5000:1500)
+ }
+ async function poll(single){
+  if(!single)timer=undefined
+  const batch=single?[single]:rows.filter(r=>r.waiting&&pending(r)&&!r.stopping)
+  if(!active()||!batch.length)return
+  if(batch.length>1&&!h.batchProgress)return Promise.all(batch.map(r=>poll(r)))
+  const ticket={}
+  for(const r of batch){r.waiting=false;r.poll=ticket}
+  let jobs=[]
   try{
-   const job=await api('get',{id:r.id,progressOnly:true})
-   if(!active()||timer!==r.timer)return
-   if(job.state===r.state&&!r.error)watch(r);else update(r,job)
-  }catch(e){
-   if(!active()||timer!==r.timer||e.stale)return
+   jobs=batch.length===1?[await api('get',{id:batch[0].id,progressOnly:true})]:
+    (await api('progress',{ids:batch.map(r=>r.id)})).jobs
+  }catch(e){if(e.stale)return}
+  if(!active())return
+  let changed=false
+  for(const r of batch){
+   if(r.poll!==ticket)continue
+   const job=Array.isArray(jobs)&&jobs.find(j=>j?.id===r.id)
+   if(job&&job.state===r.state&&!r.error){watch(r);continue}
+   changed=true
+   if(job){update(r,job,false);continue}
    r.misses=(r.misses||0)+1
    r.error=r.misses>=3?'进度更新已暂停，请检查连接后手动更新。':'进度更新失败，正在重新连接。'
    if(r.misses<3)watch(r)
-   render()
   }
+  if(changed)render()
  }
  async function cancelOne(r){
-  clearTimeout(r.timer);r.timer=null
+  r.waiting=false;r.poll=null
   if(!r.id){r.state='cancelled';return render()}
   r.stopping=true;render()
   try{
@@ -143,7 +160,7 @@ export function createPics(root,ctx,h){
   }catch(e){if(active()&&!e.stale)error=e.message}
   finally{asking=false;render()}
  }
- const picked=()=>rows.filter(r=>ready(r)&&(rows.length===1||r.picked))
+ const picked=()=>rows.filter(r=>ready(r)&&r.picked)
  const settled=r=>!working(r)&&!r.sending&&!r.stopping
  async function finish(){
   if(asking||saving)return
@@ -161,28 +178,57 @@ export function createPics(root,ctx,h){
   if(!selected.length||saving||changing||asking)return
   const empty=selected.find(r=>!r.text.trim())
   if(empty){empty.open=true;error='请先填写提示词。';return render()}
-  const auto=h.auto(),groups=new Set(selected.map(r=>r.group))
-  // 只退出点击时已完成的结果，等待回执期间完成或追加的图片不在这一轮。
-  const batch=rows.filter(ready)
-  error='';saving=true;for(const r of batch)r.saving=true
-  render()
-  let count=0,reused=0
-  try{
-   for(const group of groups){
-    const items=selected.filter(r=>r.group===group),ids=items.map(r=>r.id)
-    const edits=Object.fromEntries(items.map(r=>[r.id,r.text]))
-    const {jobs}=await api('groupCollect',{group,ids,edits,auto})
-    if(!active())return
-    for(const r of items){
-     const job=jobs.find(j=>j.id===r.id&&j.savedId)
-     if(!job){error='部分结果未确认收录，请核对历史。';continue}
+   const auto=imageAuto(),groups=new Set(selected.map(r=>r.group))
+   error='';saving=true;for(const r of selected)r.saving=true
+   render()
+   let count=0,reused=0
+   // 服务端逐项写入，已收录的任务会跳过写入；编号相同不代表手改正文已保存。
+   function receipt(r,job){
+    if(job?.id!==r.id||job.group!==r.group||!ready(job)||job.undone)return false
+    if(!job.savedId){r.verify=false;r.error='尚未收录，可重试。';return true}
+    if(typeof job.savedText!=='string')return false
+    if(job.savedText.trim()!==r.text.trim()){
+     r.verify=true;r.error='库内正文与当前编辑不一致。请复制手改内容，到库内核对修改。'
+    }else{
      rows=rows.filter(x=>x!==r);count++;if(job.reused)reused++
     }
+    return true
    }
-   if(count===selected.length)rows=rows.filter(r=>!batch.includes(r))
-  }catch(e){if(active()&&!e.stale)error=e.message}
-  finally{
-   saving=false;for(const r of batch)r.saving=false
+   function unconfirmed(r){
+    r.verify=true;r.error='收录未确认，请核对历史。再次收录前会先检查状态。'
+   }
+   async function verify(r){
+    unconfirmed(r)
+    try{
+     const job=await api('get',{id:r.id})
+     if(active())receipt(r,job)
+    }catch(e){if(e.stale)throw e}
+   }
+   try{
+    for(const group of groups){
+     const members=selected.filter(r=>r.group===group)
+     for(const r of members)if(r.verify&&rows.includes(r)){
+      await verify(r);if(!active())return
+     }
+     const items=members.filter(r=>rows.includes(r)&&!r.verify)
+     if(!items.length)continue
+     const ids=items.map(r=>r.id),edits=Object.fromEntries(items.map(r=>[r.id,r.text]))
+     let result
+     try{result=await api('groupCollect',{group,ids,edits,auto})}
+     catch(e){if(!active()||e.stale)return;error=e.message}
+     if(!active())return
+     const jobs=Array.isArray(result?.jobs)?result.jobs:[]
+     for(const r of items){
+      const matches=jobs.filter(j=>j?.id===r.id)
+      if(!matches.length)await verify(r)
+      else if(matches.length!==1||!receipt(r,matches[0]))unconfirmed(r)
+      if(!active())return
+     }
+     if(!result)break
+    }
+   }catch(e){if(active()&&!e.stale)error=e.message}
+   finally{
+    saving=false;for(const r of selected)r.saving=false
    render()
    if(active()&&count){
     toast(`已收录 ${count-reused} 条`+(reused?`，重复 ${reused} 条`:''))
@@ -213,7 +259,7 @@ export function createPics(root,ctx,h){
   if(!active()||saving)return
   if(name==='p74Auto'&&!changing){
    changing=true;render()
-   try{await h.setAuto(checked)}catch(e){if(active()&&!e.stale)error=e.message}
+    try{await h.setImageAuto(checked)}catch(e){if(active()&&!e.stale)error=e.message}
    finally{changing=false;render()}
   }else if(name==='p74All'||name==='p74Pick'){
    for(const r of rows)if(ready(r)&&(name==='p74All'||r.key===value))r.picked=checked
@@ -225,7 +271,7 @@ export function createPics(root,ctx,h){
  const btn=(action,label,r,disabled=false)=>`<button type="button" data-p74="${action}" data-key="${r?.key??''}"${off(disabled)}>${label}</button>`
  function row(r){
   const title=esc(r.title||r.text?.slice(0,28)||`图片 ${r.index+1}`),multi=rows.length>1
-  const pick=ready(r)&&multi?`<input type="checkbox" name="p74Pick" value="${r.key}" aria-label="选择${title}"${check(r.picked)}${off(saving)}>`:''
+   const pick=ready(r)&&(multi||!r.picked)?`<input type="checkbox" name="p74Pick" value="${r.key}" aria-label="选择${title}"${check(r.picked)}${off(saving)}>`:''
   const editor=ready(r)&&r.open?`<textarea name="p74Text" data-key="${r.key}" aria-label="提示词" rows="5" maxlength="12000"${r.saving?' readonly':''}>\n${esc(r.text)}</textarea>${btn('copy','复制提示词',r)}`:''
   const action=r.state==='failed'?btn('retry','重试',r,!h.enabled()||asking):r.misses>=3?btn('sync','更新进度',r,r.stopping):''
   const state=r.stopping||r.sending&&r.state==='cancelled'?'取消中':states[r.state]
@@ -237,10 +283,10 @@ export function createPics(root,ctx,h){
  function controls(){
   const n=rows.filter(ready).length,count=picked().length,multi=rows.length>1
   const all=n&&multi?`<label><input type="checkbox" name="p74All"${check(count===n)}${off(saving)}>全选（${count}/${n}）</label>`:''
-  const hint='收录时一并保存反推得到的小词，不会再次调用模型。此选择与文字收录共用。'
+   const hint='只保存反推已有的小词，不再调用模型，不影响文字提取。'
   root.querySelector('.p74head').innerHTML=all+(rows.some(working)?btn('cancel','取消剩余任务',null,asking):'')
   return `<div class="p74line">${rows.some(settled)?btn('finish','结束查看',null,asking||saving):''}`+
-   (n?`<label><input type="checkbox" name="p74Auto"${check(h.auto())}${off(changing||saving)}>提取小词</label><button type="button" data-p74="info" aria-expanded="${info}" aria-label="提取小词说明" title="${hint}">ⓘ</button>${btn('save',saving?'收录中':multi?`收录所选 ${count} 条`:'收录',null,!count||saving||changing||asking)}`:'')+
+    (n?`<label><input type="checkbox" name="p74Auto"${check(imageAuto())}${off(changing||saving)}>保存已有小词（不另收费）</label><button type="button" data-p74="info" aria-expanded="${info}" aria-label="保存已有小词说明" title="${hint}">ⓘ</button>${btn('save',saving?'收录中':multi?`收录所选 ${count} 条`:'收录',null,!count||saving||changing||asking)}`:'')+
    `</div>${n&&info?`<small>${hint}</small>`:''}`+
    (error?`<p role="alert">${esc(error)}</p>`:'')
  }
@@ -264,7 +310,7 @@ export function createPics(root,ctx,h){
   function forget(ids){
    const stale=rows.filter(r=>ids.has(r.id))
    if(!stale.length)return
-   for(const r of stale){clearTimeout(r.timer);r.timer=null;r.state='removed'}
+   for(const r of stale){r.poll=null;r.state='removed'}
    rows=rows.filter(r=>!ids.has(r.id));render()
   }
   return {start,mount,dispose,busy,refresh:render,forget}

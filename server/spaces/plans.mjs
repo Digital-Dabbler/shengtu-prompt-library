@@ -33,3 +33,16 @@ export function planFields(item,previous) {
   }
   return fields;
 }
+
+// 只用于个人方案。审核、投稿及公共副本仍只调用 planFields。
+export function privatePlanFields(item,previous) {
+  const fields=planFields(item,previous);
+  if(item.kind!=='plan') return fields;
+  for(const key of ['planSources','relatedTerms']) {
+    const value=item[key]===undefined?previous?.[key]:item[key];
+    if(value===undefined) continue;
+    if(typeof value!=='string'||value.length>20000) throw Error('方案来源或关联小词无效');
+    fields[key]=value;
+  }
+  return fields;
+}

@@ -2,3 +2,9 @@ const paths={plus:'M5 12h14M12 5v14',close:'M6 6l12 12M18 6 6 18',up:'M12 20V4m-
 paths.inbox='M4 9 2 15v5h20v-5l-2-6M2 15h6l2 2h4l2-2h6M12 2v10m-4-4 4 4 4-4'
 paths.share='M12 15V3m-5 5 5-5 5 5M4 12v9h16v-9'
 export const icon=name=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]||paths.spark}"/></svg>`
+import {quotePath} from '../shared/prompts.mjs'
+paths.quote=quotePath
+paths.forward='M5 12h14m-6-6 6 6-6 6'
+paths.create='M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Z M7.5 12h9M12 7.5v9'
+paths.browser='M5 3h14a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Z M2 8h20M6 5.5h.1M9 5.5h.1M9 17.5l6-6M9.5 11.5H15V17'
+export const reference=on=>on?{glyph:'check',label:'已引用到小库'}:{glyph:'quote',label:'引用到小库'}

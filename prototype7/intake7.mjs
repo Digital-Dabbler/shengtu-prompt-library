@@ -165,7 +165,7 @@ export function mountIntake(root,ctx){
   function result(x){
     return `${button('zoom',photo(x),0,'rv-photo')}<p class="rv-note">${x.local?'本地图未识别，使用示例：':'模拟反推：'}${esc(x.sample.title)}</p>
       <p class="in7-prompt">${esc(x.prompt)}</p>
-      <div class="rv-actions">${button('copy',icon('copy')+'复制')}${button('save',icon('inbox')+'收录',0,'rv-primary')}${button('add',icon('plus')+'添加到小库')}</div>`;
+      <div class="rv-actions">${button('copy',icon('copy')+'复制')}${button('save',icon('inbox')+'收录',0,'rv-primary')}${ctx.referenceButton(x,true,'data-action')}</div>`;
   }
   async function perform(action,active){
     const x=current;

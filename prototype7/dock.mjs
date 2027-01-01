@@ -248,7 +248,7 @@ export function mountDock(el,ctx){
   }
   function suggestion(m,i){
     const tip=m.tip;if(!tip||s.chat.messages.at(-1)!==m||s.chat.editing)return '';
-    return `<aside class="dk-tip"><small>${esc(tip.reason)}</small><p>${esc(tip.existing?.text||tip.text)}</p><div class="dk-line">${tip.existing?btn('reuse','复用已有方案','','复用已有方案',i):''}${btn('preview','预览并保存','','预览并保存',i)}${btn('dismiss','暂不需要','','暂不需要',i)}</div></aside>`;
+    return `<aside class="dk-tip"><small>${esc(tip.reason)}</small><p>${esc(tip.existing?.text||tip.text)}</p><div class="dk-line">${tip.existing?btn('reuse','引用已有方案到小库','quote','引用到小库',i):''}${btn('preview','预览并保存','','预览并保存',i)}${btn('dismiss','暂不需要','','暂不需要',i)}</div></aside>`;
   }
   function message(m,i){
     const editing=s.chat.editing?.index===i;

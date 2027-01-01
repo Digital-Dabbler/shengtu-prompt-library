@@ -1,6 +1,6 @@
-import {library,results,position,previewText,categorySlots,peekLayout,escapeHTML as esc,collect,fresh,lookup,copyText,copied} from './model.mjs'
+import {library,results,position,previewText,categorySlots,peekLayout,escapeHTML as esc,collect,fresh,lookup,copyText,copied,planDetail,itemCopyText,termReport,termSource,termEvidence} from './model.mjs'
 import {createSharing} from './share.mjs'
-import {icon} from './icons.mjs'
+import {icon,reference} from './icons.mjs'
 import {mountDock} from './dock.mjs'
 import {mountReverse} from './reverse.mjs'
 
@@ -55,7 +55,7 @@ function zoom(src){
 }
 $('zoom').onclick=()=>$('zoom').close()
 $('zoom').onclose=()=>$('zoom').replaceChildren()
-const ctx={esc,icon,toast,copy,zoom,save:(...args)=>save(2,...args),term:(...args)=>save(0,...args),changed:refreshSelection,add:item=>{if(!dock.add(item)&&dock.has(item.id))toast('这项素材已在小库中')}}
+const ctx={esc,icon,toast,copy,zoom,referenceButton,save:(...args)=>save(2,...args),term:(...args)=>save(0,...args),changed:refreshSelection,add:item=>{if(!dock.add(item)&&dock.has(item.id))toast('这项素材已引用到小库')}}
 ctx.lookup=(query,items)=>lookup(state.rows,query,visible,items)
 Object.assign(ctx,{menu,showMenu,rows:()=>state.rows,browse:()=>switchPage(0),intake:()=>switchPage(1),inspectItem:x=>{switchPage(0);kind=x.kind;render();inspectItem(x)},
  context:()=>({lib,user,rows:state.rows,accounts,access:remote?.access()}),update(rows,background=false){
@@ -74,7 +74,7 @@ Object.assign(ctx,{menu,showMenu,rows:()=>state.rows,browse:()=>switchPage(0),in
  }})
 if(live)ctx.live=await auth.enterLive()
 if(integrated)document.body.inert=true
-const remote=integrated?await import('./workspace7.mjs').then(m=>m.workspace7(ctx)).catch(err=>{
+const remote=integrated?await import('./workspace7.mjs').then(m=>{ctx.openMaterial=m.openMaterial;return m.workspace7(ctx)}).catch(err=>{
  if(live&&!err.stale){document.body.replaceChildren();document.body.textContent=err.message+'。请刷新重试。'}
  document.body.inert=false;list.textContent=err.message;throw err
 }):null
@@ -109,17 +109,22 @@ function resize(){
 }
 if(typeof ResizeObserver!=='undefined'){new ResizeObserver(resize).observe(floating);window.addEventListener('resize',resize)}
 function refreshSelection(){
- for(const button of document.querySelectorAll('[data-action7="add"]')){
+ for(const button of document.querySelectorAll('[data-reference]')){
   const on=dock.has(button.dataset.id)
-  const label=on?'已添加到小库':'添加到小库'
-  button.classList.toggle('pr-on',on);button.setAttribute('aria-label',label)
-  button.innerHTML=icon(on?'check':'plus')+(detail.contains(button)?label:'')
+  const {glyph,label}=reference(on)
+  button.classList.toggle('pr-on',on);button.setAttribute('aria-label',label);button.title=label
+  button.innerHTML=icon(glyph)+(button.dataset.reference==='text'?label:'')
  }
 }
 function action(x,op,glyph,label,cls=''){
   return `<button data-action7="${op}" data-id="${x.id}" class="${cls}" aria-label="${label}">${icon(glyph)}</button>`
 }
-const add=x=>dock.has(x.id)?action(x,'add','check','已添加到小库','pr-button pr-on'):action(x,'add','plus','添加到小库','pr-button')
+function referenceButton(x,text=false,attr='data-action7'){
+ const on=dock.has(x.id),{glyph,label}=reference(on)
+ const cls=!text?'pr-button':attr==='data-action7'?'pr-main':''
+ return `<button type="button" ${attr}="add" data-reference="${text?'text':'icon'}" data-id="${esc(x.id)}" class="${cls}${on?' pr-on':''}" aria-label="${label}" title="${label}">${icon(glyph)}${text?label:''}</button>`
+}
+const add=x=>referenceButton(x)
 const star=x=>action(x,'star','star',x.star?'取消收藏':'收藏','pr-button pr-fav'+(x.star?' pr-on':''))
 function entry(x){
  const badge=fresh(x)?'<span class="pr-new">新</span>':''
@@ -158,6 +163,8 @@ function render(){
  hidePeek()
  const groups=results(state.rows,{q:$('q').value,stars:$('stars').ariaPressed==='true',category:$('category').value,source:$('source').value})
  $('tabs').innerHTML=groups.map((g,i)=>`<button data-tab="${i}" aria-pressed="${i===kind}">${names[i]} <small>${g.length}</small></button>`).join('')
+ const create=$('newMaterial')
+ create.title='新建'+names[kind];create.setAttribute('aria-label',create.title)
  categories.hidden=kind!==0;layoutCategories();$('sort').hidden=!kind;$('sort').value=sorts[kind]
   const shown=groups[kind]
   visible=shown
@@ -170,16 +177,35 @@ function render(){
 }
 function filter(){positions=[0,0,0];depth.fill(pageSize);render();scroll.scrollTop=0}
 function clearFilters(){
- $('q').value=$('source').value=$('category').value='';$('stars').ariaPressed='false';$('stars').innerHTML=icon('star');filter()
+ $('q').value=$('source').value=$('category').value='';setStars(false);filter()
 }
 $('q').oninput=filter;$('source').onchange=filter
 $('category').onchange=()=>{depth[kind]=pageSize;render();scroll.scrollTop=0}
 $('sort').onchange=()=>{depth[kind]=pageSize;sorts[kind]=$('sort').value;render();scroll.scrollTop=0}
-$('stars').onclick=()=>{
- const on=$('stars').ariaPressed!=='true';$('stars').ariaPressed=String(on);$('stars').innerHTML=icon('star')+(on?'仅收藏':'');filter()
+function setStars(on){
+ const star=$('stars');star.ariaPressed=String(on);star.title=on?'显示全部':'仅显示收藏'
+ star.setAttribute('aria-label',star.title)
+}
+$('stars').innerHTML=icon('star')
+$('stars').onclick=()=>{setStars($('stars').ariaPressed!=='true');filter()}
+if(live){
+ const create=$('newMaterial');create.hidden=false;create.innerHTML=icon('create')
+ create.onclick=()=>{
+  hidePeek()
+  const top=scroll.scrollTop,tab=kind
+  function saved(id,result){
+   if(kind===tab&&!page&&!current)scroll.scrollTop=top
+   const hidden=kind===tab&&id&&!visible.some(x=>x.id===id)
+   ctx.approvalFeedback.show(hidden?'已保存，不在当前筛选范围内':'已保存',{...result,savedId:id})
+  }
+  if(tab===1)return dock.edit({},undefined,saved)
+  ctx.openMaterial(ctx,tab,category.value,saved)
+ }
 }
 $('search').insertAdjacentHTML('afterbegin',icon('search'))
+let sourceReturn
 function switchPage(n){
+ if(sourceReturn){kind=0;sourceReturn=null;render()}
  hidePeek();page=n;current=null;detail.hidden=true;detail.replaceChildren()
  $('library').hidden=!!n;$('reverse').hidden=!n
  $('browse').ariaPressed=String(!n);$('infer').ariaPressed=String(!!n)
@@ -187,17 +213,59 @@ function switchPage(n){
 }
 $('browse').onclick=()=>{if(page||current)switchPage(0)}
 $('infer').onclick=()=>{if(!page&&!current)positions[kind]=scroll.scrollTop;switchPage(1)}
+function termInfo(x){
+ const raw=x.raw,mine=raw.scope==='mine',source=termSource(x,state.rows)
+ const changed=source&&raw.sourcePromptVersion&&source.version!==raw.sourcePromptVersion
+ const status={'machine-only':'机器校验','approved':'已审核','needs_review':'待复核'}[raw.termStatus]
+ const origin=mine&&(raw.hasQuote||source||raw.sourceTitle)?`<details class="pr-term-source"><summary>来源与依据</summary>
+  ${source?`<small>来源提示词${changed?'（版本已变化）':''}</small><button data-action7="termSource">${esc(source.title)} ${icon('forward')}</button>`:raw.sourceTitle?`<small>原来源已不可用：${esc(raw.sourceTitle)}</small>`:''}
+  ${raw.hasQuote?'<p data-evidence>正在读取依据…</p>':''}</details>`:''
+ const meta=[['所属范围',x.source+'词库'],['收录方式',mine&&raw.termOrigin],['校验状态',mine&&status],['收录时间',x.added&&new Date(x.added).toLocaleString('zh-CN')]]
+ return `<div class="pr-term-info">${origin}<details><summary>收录信息</summary>
+  ${meta.filter(([,v])=>v).map(([k,v])=>`<div><small>${k}</small>${esc(v)}</div>`).join('')}
+  ${mine&&raw.hasVersions?'<button data-action7="versions">历史版本</button>':''}</details></div>`
+}
+function bindEvidence(x){
+ const area=detail.querySelector('[data-evidence]')
+ if(!area)return
+ const section=area.closest('details'),epoch=ctx.epoch()
+ section.ontoggle=async()=>{
+  if(!section.open)return
+  section.ontoggle=null
+  try{
+   const row=await ctx.api({op:'detail',id:x.id,scope:'mine',cover:false})
+   if(!area.isConnected||epoch!==ctx.epoch())return
+   if(row.scope!=='mine'||row.id!==x.id||row.version!==x.version||!row.termQuote){area.textContent='依据已变化，请刷新后核对。';return}
+   const source=termSource(x,state.rows)
+   const same=source&&(!x.raw.sourcePromptVersion||x.raw.sourcePromptVersion===source.version)
+   area.innerHTML=`<small>${row.termOrigin==='图片反推'?'画面依据':'收录依据'}</small>${termEvidence(row.termQuote,same?source.text:'')}`
+  }catch(e){if(!e.stale&&area.isConnected)area.textContent='暂时无法读取依据，请重新打开详情。'}
+ }
+}
 function inspectItem(x){
   hidePeek();if(!current)positions[kind]=scroll.scrollTop
   if(fresh(x)){x.seen=true;render();if(remote)ctx.api({op:'mark',id:x.id,seen:true}).catch(remote.report)}
  current=x;$('library').hidden=true;detail.hidden=false
- const back=`<button data-action7="back">${icon('back')}返回${names[kind]}</button>`
+  const back=`<button data-action7="back">${icon('back')}返回${sourceReturn?'小词详情':names[kind]}</button>`
  const header=remote?`<div class="pr-detail-head">${back}${star(x)}${x.source==='个人'?'<button data-action7="more" aria-label="更多操作">⋯</button>':''}</div>`:back
+ const plan=x.kind===1?planDetail(x):null
+  const term=live&&x.kind===0,bodyLabel=names[x.kind]+'正文'
+  const note=x.note?.trim()?`<small>${term?'画面作用':kind?'适用场景':'含义'}</small><p>${esc(x.note)}</p>`:
+   term&&x.raw.termMetadata?'<button data-action7="completeTerm">补充画面作用</button>':''
+ const body=`<section class="pr-plan-body" aria-label="${bodyLabel}">
+   <div class="pr-plan-bar"><small>${bodyLabel}</small>
+    <button data-action7="copy" data-plan-copy="" aria-label="复制正文">${icon('copy')}${icon('check')}<span role="tooltip">复制正文</span><span role="status">已复制</span></button>
+   </div>
+   <p>${esc(plan?.body??x.text)}</p></section>`
  detail.innerHTML=`${header}
  ${x.img?`<button class="pr-thumb" data-action7="zoom"><img src="${esc(x.img)}" alt="放大效果图"></button>`:''}
- <h2>${esc(x.title)}</h2>${remote?'':`<small>${x.source} · ${esc(x.category||names[kind])}</small>`}<p>${esc(x.text)}</p>
-  ${x.note?`<small>${kind?'适用场景':'含义'}</small><p>${esc(x.note)}</p>`:''}${x.avoid?`<small>避免</small><p>${esc(x.avoid)}</p>`:''}
-  <div class="pr-actions">${action(x,'add','plus','添加到小库','pr-main')}<button data-action7="copy">${icon('copy')}复制</button>${remote?'':`${star(x)}<button data-action7="edit">${icon('edit')}${kind||x.source==='公共'?'另存副本':'编辑'}</button>`}</div>`
+  <h2>${esc(x.title)}${term?`<span class="pr-term-category">${esc(x.category||'未分类')}</span>`:''}</h2>${remote?'':`<small>${x.source} · ${esc(x.category||names[kind])}</small>`}${body}
+  ${plan?.terms?`<small>关联小词</small><p>${esc(plan.terms)}</p>`:''}
+  ${note}${x.avoid?`<small>避免</small><p>${esc(x.avoid)}</p>`:''}
+   ${plan?.sources.length?`<details class="pr-plan-sources"><summary>来源参考（${plan.sources.length}）</summary><ul>${plan.sources.map(s=>`<li>${esc(s)}</li>`).join('')}</ul></details>`:''}
+   ${term?termInfo(x):''}
+   <div class="pr-actions">${referenceButton(x,true)}${remote?'':`${star(x)}<button data-action7="edit">${icon('edit')}${kind||x.source==='公共'?'另存副本':'编辑'}</button>`}</div>`
+  if(term)bindEvidence(x)
    if(!remote&&x.source==='个人')detail.insertAdjacentHTML('beforeend',`<div class="pr-actions pr-manage">${sharing.label?`<button data-action7="share">${icon('share')}${esc(sharing.label(x))}</button>`:''}<button data-action7="remove">移除个人原件</button></div>`)
   detail.scrollTop=0;refreshSelection()
 }
@@ -211,14 +279,26 @@ $('work').addEventListener('click',e=>{
  const x=current||state.rows.find(r=>r.id===b.dataset.id)
  if(remote&&op==='more'&&current?.source==='个人')return showMenu('更多操作',
    (sharing.eligible(x)||sharing.label(x)==='已收录'?choice('share','申请共享'):'')+choice('edit','编辑')+choice('remove','删除'))
- if(op==='back')return switchPage(0)
+  if(op==='termSource'){
+   const source=termSource(x,state.rows);if(!source)return toast('来源提示词已不可用')
+   sourceReturn={id:x.id,top:detail.scrollTop};kind=2;inspectItem(source);return
+  }
+  if(op==='back'&&sourceReturn){
+   const {id,top}=sourceReturn,term=state.rows.find(row=>row.id===id)
+   if(!term)return switchPage(0)
+   sourceReturn=null;kind=0;render();inspectItem(term)
+   const section=detail.querySelector('.pr-term-source');if(section)section.open=true
+   detail.scrollTop=top;return
+  }
+  if(op==='completeTerm')return editTerm(x)
+  if(op==='back')return switchPage(0)
   if(op==='open')return inspectItem(x)
   if(op==='versions'&&x?.raw?.hasVersions)return ctx.versions(x.raw)
   if(op==='share')return sharing.submit(x)
   if(op==='remove')return showMenu('移除个人原件？',`<p>${esc(x.title)}</p><p>只移除个人版本。已提交的副本和公共版本不受影响。</p>`+choice('delete','确认移除')+choice('close','取消'))
  if(op==='zoom')return zoom(x.img)
  if(op==='add')return ctx.add({...x})
-  if(op==='copy')return copy(x.text+(x.avoid?'\n避免：'+x.avoid:''),b)
+  if(op==='copy')return copy(current&&x.kind!==1?x.text:itemCopyText(x),b)
   if(op==='star'){
    if(remote)return ctx.api({op:'mark',id:x.id,star:!x.star}).then(ctx.refresh).catch(remote.report)
   x.star=!x.star;render();if(current)inspectItem(x);toast(x.star?'已收藏':'已取消收藏')
@@ -292,6 +372,19 @@ function showMenu(title,html){
   if(!menu.open)menu.showModal()
   menu.scrollTop=0
 }
+function editTerm(x,after){
+ if(x?.raw?.scope!=='mine'||!x.raw.termMetadata)return toast('请在服务更新后刷新页面再编辑小词。')
+ ctx.openMaterial(ctx,0,x.category,(id,result)=>{
+  ctx.approvalFeedback.show('已保存修改',result)
+  after?.()
+ },x.raw)
+}
+function checkTerms(){
+ const {total,gaps,unavailable}=termReport(state.rows,ctx.categories())
+ const body=unavailable?'请在服务更新后刷新页面再检查。':`已检查 ${total} 条个人小词，${gaps.length?`${gaps.length} 条待补充。`:'未发现缺项。'}`
+ showMenu('小词信息检查',`<p>${body}</p><small>检查名称、正文、分类和画面作用。来源可选，不自动修改。</small>`+
+  (gaps||[]).map(({row,missing})=>choice('termGap:'+row.id,`${esc(row.title||'未命名')}<small>缺少${missing.join('、')}</small>`)).join('')+choice('home','返回账号设置'))
+}
 const choice=(key,label,checked=false)=>`<button data-menu="${key}">${label}${checked?icon('check'):''}</button>`
 $('lib').onclick=()=>showMenu('切换资源库',libs.map((l,i)=>choice('lib'+i,l,lib===i)).join('')+(remote?'<p>切换将清空未保存的草稿和对话。已保存素材保留到服务重启。</p>':'<p>模拟切换将清空本次对话、草稿和反推记录。已收入的素材保留至刷新。</p>'))
 if(live)$('lib').onclick=()=>remote.user.admin?showMenu('切换资源库',libs.map((l,i)=>choice('lib'+i,esc(l),lib===i)).join('')+'<p>切换会清空未保存的草稿。</p>'):showMenu('当前资源库',`<p>${esc(libs[lib])}</p>仅管理员可切换资源库`)
@@ -319,7 +412,7 @@ $('account').onclick=()=>{
     (remote.user.admin&&(unassigned||ownerId)?choice('assign',unassigned?'指定本库负责人':'转交本库负责人'):'')+
     (remote.memberAdmin?choice('invite','邀请成员'):'')+
    (remote.modelAdmin?choice('modelAdmin','模型与服务'):'')+
-    choice('history','回收站')+choice('privacy','模型与隐私')+choice('theme',document.documentElement.dataset.theme==='light'?'切换深色':'切换浅色')+choice('logout','退出登录'))
+     choice('termCheck','小词信息检查')+choice('history','回收站')+choice('privacy','模型与隐私')+choice('theme',document.documentElement.dataset.theme==='light'?'切换深色':'切换浅色')+choice('logout','退出登录'))
  }
  const roles=lib?['管理员','成员','本库审核人']:['管理员 · 本库审核人','成员','成员']
  if(remote){roles[lib?2:0]='本库负责人';if(user===1&&sharing.canReview())roles[1]='本库审核人'}
@@ -333,6 +426,8 @@ $('account').onclick=()=>{
 menu.onclick=e=>{
   const key=e.target.closest('button')?.dataset.menu;if(!key)return
   if(live){
+    if(key==='termCheck')return checkTerms()
+    if(key.startsWith('termGap:'))return editTerm(state.rows.find(row=>row.id===key.slice(8)),checkTerms)
     if(key==='invite'&&remote.memberAdmin)return auth.openInvites(ctx)
     if(key==='modelAdmin')return remote.modelAdmin?.()
     if(key==='privacy'){
@@ -379,8 +474,16 @@ menu.onclick=e=>{
   if(remote&&current?.source==='个人'){
    if(key==='share')return sharing.submit(current)
    if(key==='remove')return showMenu('删除个人素材？',`<p>${esc(current.title)}</p><p>只删除个人版本。已提交的副本和公共版本不受影响。</p>`+choice('delete','确认删除')+choice('close','取消'))
-   if(key==='edit'){
-     if(current.kind===1)return live?dock.edit(current.raw):dock.newPlan(current.raw)
+    if(key==='edit'){
+     if(live&&current.kind===0&&current.raw.termMetadata)return editTerm(current)
+     if(current.kind===1){
+      if(!live)return dock.newPlan(current.raw)
+      const refs=current.raw.refs??[]
+      if(!refs.length)return dock.edit(current.raw)
+      const legacyTerms=refs.map(id=>state.rows.find(x=>x.kind===0&&x.source==='个人'&&x.id===id))
+      if(legacyTerms.some(x=>!x))return toast('旧方案有引用无法核对，请刷新后重试。')
+      return dock.edit({...current.raw,legacyTerms})
+     }
      detail.querySelector('.pr-detail-head [data-action7="more"]')?.remove()
      if(current.raw.hasVersions)detail.querySelector('.pr-detail-head').insertAdjacentHTML('beforeend','<button data-action7="versions">历史版本</button>')
     if(current.kind===2){detail.querySelector('.pr-actions')?.remove();return reverse.detail(current,detail)}

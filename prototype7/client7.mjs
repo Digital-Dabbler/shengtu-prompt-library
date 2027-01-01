@@ -65,7 +65,8 @@ export function client7(request=fetch,live){
      if(epoch!==generation)throw stale()
      next.set(id,{version,scope,img})
     }
-   result.push({id,version,title,text,raw,kind,source:scope==='mine'?'个人':'公共',star:!!star,added,seen,avoid,img,note:usage,category:kind?undefined:browseCategory||'未分类'})
+   const note=kind===0?(scope==='mine'?raw.visualRole:undefined):usage
+   result.push({id,version,title,text,raw,kind,source:scope==='mine'?'个人':'公共',star:!!star,added,seen,avoid,img,note,category:kind?undefined:browseCategory||'未分类'})
   }
    if(epoch!==generation)throw stale()
    if(ticket===refresh)pictures=next

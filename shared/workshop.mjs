@@ -1,4 +1,5 @@
 import {studio,materialText} from './studio.mjs';
+import {quoteButton} from './prompts.mjs';
 import {protectedCompose,editedPlans} from './protect.mjs';
 import {suggest} from './suggest.mjs';
 
@@ -115,7 +116,7 @@ export function workshop({api,el,button,badge,savePlan,confirm,dismissed}) {
       const tip=c.tip,notice=el('section','','proposal');
       const done=()=>{if(alive()){s.dismiss();render('已保存到我的方案。',true);}};
       const controls=row(button('预览并保存',()=>savePlan(tip,done)),button('暂不需要',()=>{s.dismiss();render('',true);}));
-      if(tip.existing)controls.prepend(button('复用已有方案',()=>{s.add(tip.existing);s.dismiss();render('已加入素材。',true);}));
+      if(tip.existing)controls.prepend(quoteButton(()=>{s.add(tip.existing);s.dismiss();render('已引用到小库。',true);},'引用已有方案到小库'));
       notice.append(el('strong',tip.reason),el('p',tip.existing?materialText(tip.existing):tip.title),controls);log.append(notice);
     }
     log.append(suggestions);

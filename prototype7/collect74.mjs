@@ -3,7 +3,7 @@ import {compressImage} from '../shared/prompts.mjs'
 
 const limit=30
 const groupId=()=>crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('')
-const info='收录时将正文发送给模型，并附最多 12 个相关小词的名称、正文和分类供复用，可能产生费用。关闭后不发送。图片收录只使用已有反推结果。'
+const info='开启后，文字收录会将正文和最多 12 个相关小词的名称、正文、分类发送给模型，可能产生费用。关闭后不调用模型。不影响图片收录。'
 
 export function createCollect(root,ctx,h){
  const {esc,icon,toast}=ctx,valid=h.activeCheck()
@@ -44,8 +44,8 @@ export function createCollect(root,ctx,h){
   if(!receipt?.jobs.some(j=>removed.has(j.id)))return
   receipt=null;drawFeedback()
  }
- const snapshot=({id,group,batch,savedId,state,added,reusedCount,error,undone})=>
-  ({id,group,batch,savedId,state,added,reusedCount,error,undone})
+ const snapshot=({id,group,batch,savedId,state,added,reusedCount,rejected,error,undone})=>
+  ({id,group,batch,savedId,state,added,reusedCount,rejected,error,undone})
  function report(jobs,auto,retained){
   clearTimeout(timer);timer=undefined
   receipt={jobs:jobs.map(snapshot),auto,retained}
@@ -70,7 +70,7 @@ export function createCollect(root,ctx,h){
     lines.push([...new Set(failed.map(j=>j.error||'模型未返回结果，请检查配置。'))].join('；'))
     if(h.enabled())actions.push(btn('retry','重试'))
    }else if(saved.some(j=>j.state==='cancelled'))lines.push('小词提取已取消。')
-   else if(auto)lines.push(`小词提取完成，新增 ${sum('added')} 个，复用 ${sum('reusedCount')} 个。`)
+   else if(auto)lines.push(`小词提取${sum('rejected')?'':'完成'}，新增 ${sum('added')} 个，复用 ${sum('reusedCount')} 个${sum('rejected')?'，未通过校验 '+sum('rejected')+' 个':''}。`)
    if(retained)lines.push('未新增的草稿已保留。')
    if(first.id)actions.push(btn('view',failed.length?'查看原因':'查看'))
    if(!waiting&&saved.some(j=>j.batch))actions.push(btn('undo','撤销'))
@@ -147,25 +147,27 @@ export function createCollect(root,ctx,h){
    <small>${cost().note}</small><div class="rv-actions">${btn('infer','反推','',`class="rv-primary"${off||!photos.length?' disabled':''}`)}</div>`
  }
  function textForm(){
+  const n=count()
   const rows=cards.map((row,i)=>`<article data-card="${i}"><textarea name="card" data-i="${i}" aria-label="第 ${i+1} 条提示词" rows="3">\n${esc(row.text)}</textarea>
    <div class="rv-bar"><small>第 ${i+1} 条</small>${btn('remove','移除',i)}${attachment(row,i)}</div></article>`).join('')
-  const auto=`<div class="c74-option"><label><input type="checkbox" name="auto"${h.auto()?' checked':''}${h.enabled()?'':' disabled'}>提取小词</label>
+   const auto=`<div class="c74-option"><label><input type="checkbox" name="auto"${h.auto()?' checked':''}${h.enabled()?'':' disabled'}>提取小词（可能收费）</label>
    ${btn('info','ⓘ','',`aria-label="提取小词说明" aria-expanded="${showInfo}" title="${info}"`)}</div>`
   return `${rows}<article data-card="compose"><textarea name="compose" aria-label="输入或粘贴提示词" rows="${cards.length?2:5}" placeholder="输入提示词，或直接粘贴。每次粘贴新增一条。">\n${esc(compose)}</textarea>
    <div class="rv-bar">${attachment({},'compose')}</div></article>
    ${auto}<small data-cost>${cost().note}</small>
    ${showInfo?`<p class="rv-note">${info}</p>`:''}${h.enabled()?'':'<p class="rv-note">尚未授权使用模型，仍可普通收录。</p>'}
-   <div class="rv-actions">${btn('collect',icon('inbox')+'收录','',`class="rv-primary"${count()?'':' disabled'}`)}</div>
-   <small>Ctrl + Enter 收录</small>${btn('manual','手动添加小词','','class="sm-manual"')}`
+   <div class="rv-actions c74-submit" role="group" aria-label="收录" aria-describedby="collect-key" tabindex="${n?-1:0}">
+    ${btn('collect',icon('inbox')+`收录<span data-submit-count>${n?n+' 条':''}</span>`,'',`class="rv-primary" aria-keyshortcuts="Control+Enter" aria-describedby="collect-key"${n?'':' disabled'}`)}
+    <span role="tooltip" id="collect-key">Ctrl + Enter 收录</span>
+   </div>`
  }
  function open(){
   if(!active())return
   const n=images?photos.length:count()
-  const tab=(action,label,on)=>btn(action,label,'',`aria-pressed="${on}"`)
+  const tab=(action,label,on,size)=>btn(action,`${label}<span data-count="${action}" aria-live="polite">${size||''}</span>`,'',`aria-pressed="${on}"`)
   results.hidden=!images
   if(images)pics?.refresh?.()
-  form.innerHTML=`<div class="c74-nav">${tab('texts','提示词',!images)}${tab('images','图片',images)}${btn('history',icon('history')+'历史')}</div>
-   <div class="rv-bar"><small role="status">已添加 <span data-count>${n}</span> ${images?'张':'条'}</small>${btn('clear','清空','',n?'':'disabled')}</div>
+  form.innerHTML=`<div class="c74-nav">${tab('texts','提示词',!images,count())}${tab('images','图片',images,photos.length)}${btn('clear','清空','',n?'':'hidden')}${btn('history',icon('history')+'历史')}</div>
    <input type="file" accept="image/png,image/jpeg,image/webp" hidden${images?' multiple':''}>
    ${error?`<p role="alert">${esc(error)}</p>`:''}${images?imageForm():textForm()}`
  }
@@ -261,7 +263,6 @@ export function createCollect(root,ctx,h){
   switch(c74){
    case 'view':case 'retry':case 'undo':return act(c74)
    case 'texts':case 'images':images=c74==='images';break
-   case 'manual':return h.manual()
    case 'history':return h.history()
    case 'info':showInfo=!showInfo;break
    case 'remove':(images?photos:cards).splice(i,1);break
@@ -273,6 +274,7 @@ export function createCollect(root,ctx,h){
    }
    case 'infer':return run(infer)
    case 'clear':return run(async()=>{
+    if(!(images?photos.length:count()))return
    if(!await confirm('清空当前草稿？','另一页草稿和已提交的任务不受影响。'))return
     if(images)photos.length=0;else{cards.length=0;compose=''}
    })
@@ -285,8 +287,14 @@ export function createCollect(root,ctx,h){
   if(target.name==='card')cards[target.dataset.i].text=target.value
   if(target.name==='compose')compose=target.value
   const hint=form.querySelector?.('[data-cost]');if(hint)hint.textContent=cost().note
-  const n=count(),out=form.querySelector?.('[data-count]')
-  if(out){out.textContent=n;for(const b of form.querySelectorAll('[data-c74=clear],[data-c74=collect]'))b.disabled=!n}
+  const n=count(),out=form.querySelector?.('[data-count=texts]')
+  if(out){
+   out.textContent=n||''
+   form.querySelector('[data-submit-count]').textContent=n?n+' 条':''
+   form.querySelector('[data-c74=clear]').hidden=!n
+   form.querySelector('[data-c74=collect]').disabled=!n
+   form.querySelector('.c74-submit').tabIndex=n?-1:0
+  }
  }
  root.onkeydown=e=>{
   if(images||busy||!active()||!['compose','card'].includes(e.target.name)||!e.ctrlKey||e.key!=='Enter'||e.repeat||e.isComposing)return
