@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {existsSync,mkdtempSync,readFileSync,readdirSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs'
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {config7e,init7e,inspectRecovered7e,site7e} from '../server/spaces/site7e.mjs'
@@ -41,12 +41,13 @@ function root(t){
  return parent
 }
 async function fixture(t){
- const parent=root(t),config=config7e(parent),site=await init7e(config),auth=identity(site.runtime)
+ const parent=root(t),config=config7e(parent),site=await init7e(config,{names:['团队词库','备用词库']}),auth=identity(site.runtime)
  const a=await auth.register('本机管理',randomUUID()),password=randomUUID(),b=await auth.register('第二成员',password)
  site.sealAdmin(a.user)
  for(const lib of site.libraries)put(join(lib.root,'.c71-owner.json'),{owner:a.user.id})
  const save=connect(openDurable(site.current.root),b.user.id,a.user.id,'person',undefined,{integrated:true})
  save({op:'favorite',text:'只有成员能看到的海风'})
+ // 默认只有一个内置库；多库备份用例用外部库补第二个。
  return {parent,config,site,auth,password,a,b,save,dir:join(parent,'backups')}
 }
 

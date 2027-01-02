@@ -1,5 +1,5 @@
 // 仅指向独立站点。首次启动自动准备运行依赖和本机站点；已有站点只校验，绝不重建或覆盖。
-import {config7e,init7e,site7e} from '../server/spaces/site7e.mjs'
+import {config7e,init7e,migrate7e,site7e} from '../server/spaces/site7e.mjs'
 import {check,put,readJson} from '../server/spaces/site.mjs'
 import {identity} from '../server/spaces/identity.mjs'
 import {execFileSync} from 'node:child_process'
@@ -89,6 +89,7 @@ function ensureSite(config,log){
  const parent=dirname(config.base),marker=join(parent,rootMarker)
  if(lstatSync(marker,{throwIfNoEntry:false})){
   check(lstatSync(config.base,{throwIfNoEntry:false}),'站点标记还在但数据目录已缺失，请人工核对 '+parent+'，不要直接重新初始化')
+  if(migrate7e(config))log('旧的备用词库是空的，已收掉，现在只保留团队词库。')
   site7e(config);return false
  }
  if(lstatSync(parent,{throwIfNoEntry:false})){

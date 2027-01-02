@@ -20,7 +20,7 @@ function context(config){
  }
  const stamp=()=>readJson(join(parentOf(config,dir),'.swc-team7-root.json'))
  const snapshot=snapshots({
-  marker:'.swc-team7.json',format:'swc-team7-1',archive:'swc-e7-backup-1',names:['团队词库','备用词库'],
+  marker:'.swc-team7.json',format:'swc-team7-1',archive:'swc-e7-backup-1',names:['团队词库'],
   open:site7e,openCopy:target=>inspectRecovered7e(config,target.base),
   restoreCatalog(base,anchors,catalog,save){
    const remap=({id,name})=>anchors.includes(id)?{id,name}:{id,name,root:join(base,'external',id)}

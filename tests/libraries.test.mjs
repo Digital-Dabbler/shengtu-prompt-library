@@ -12,7 +12,7 @@ import {put,readJson} from '../server/spaces/site.mjs'
 async function fixture(t){
  const parent=mkdtempSync(join(tmpdir(),'swc-e7-')),config=config7e(parent)
  t.after(()=>rmSync(parent,{recursive:true,force:true,maxRetries:3}))
- const site=init7e(config),{user}=await identity(site.runtime).register('演练管理员',randomUUID())
+ const site=init7e(config,{names:['团队词库','备用词库']}),{user}=await identity(site.runtime).register('演练管理员',randomUUID())
  site.sealAdmin(user)
  const disk=mkdtempSync(join(tmpdir(),'swc-drive-')),root=join(disk,'外置');mkdirSync(root)
  t.after(()=>rmSync(disk,{recursive:true,force:true,maxRetries:3}))

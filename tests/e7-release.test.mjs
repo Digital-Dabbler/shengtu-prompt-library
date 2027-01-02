@@ -29,10 +29,18 @@ async function multi(t,options={}){
  const {code}=await call('/api',{op:'invite',action:'rotate',revision},a.token)
  const b=await call('/register',{name:'乙方',password:randomUUID(),invite:code})
  assert.ok(a.token&&b.token)
- return {a:a.token,b:b.token,env,call,restart:async()=>{await close();await start()}}
+ // 默认只有一个内置库；多库用例用外部库补第二个，等价验证切库与保护。
+ const {identity}=await import('../server/spaces/identity.mjs')
+ const adminId=identity(env.runtime).users().find(user=>user.admin)?.id
+ const disk=mkdtempSync(join(tmpdir(),'swc-drive-')),second=join(disk,'library-two')
+ t.after(()=>rmSync(disk,{recursive:true,force:true,maxRetries:3}))
+ mkdirSync(second)
+ const one=env.libraries[0],two=env.catalog.manage({action:'create',name:'第二库',root:second},adminId)
+ await close();await start()
+ return {a:a.token,b:b.token,env,call,one,two,restart:async()=>{await close();await start()}}
 }
 test('独立切换：普通成员可用，旧页面写入拒绝，其他成员和重启后的选择不变',async t=>{
- const {a,b,env,call,restart}=await multi(t),[one,two]=env.libraries
+ const {a,b,call,restart,one,two}=await multi(t)
  const session=token=>call('/session',null,token)
  const first=await session(b);assert.equal(first.independentLibraries,true);assert.equal(first.libraryAdmin,false)
  assert.ok(first.libraries.every(x=>!('path' in x)&&!('root' in x)))
@@ -62,10 +70,10 @@ test('目录管理：只信直连本机，取消、重复弹窗和选择期间�
 })
 test('切库不取消原库聊天与收录，不串历史，不阻塞其他库的移除', {timeout:10000},async t=>{
  const ready=Promise.withResolvers(),gate=Promise.withResolvers();t.after(()=>gate.resolve())
- const {call,a,b,env}=await multi(t,{chat:()=>createPiChat({models:['mock'],provider:'offline',open:async()=>({model:{}}),buildTools:()=>[],run:async()=>{
+ const {call,a,b,one,two}=await multi(t,{chat:()=>createPiChat({models:['mock'],provider:'offline',open:async()=>({model:{}}),buildTools:()=>[],run:async()=>{
   ready.resolve();await gate.promise;return {text:'原库回答',leaf:'a',entries:[{id:'a',parentId:null}]}
  }}),config:{analyze:async()=>{await gate.promise;return {terms:[{title:'雾',text:'mist',quote:'雾',visualRole:'柔化远景',browseCategory:'场景'}]}}}})
- const [one,two]=env.libraries,api=(lib,op,action,args={})=>call('/api',{op,action,...args},b,lib.id)
+ const api=(lib,op,action,args={})=>call('/api',{op,action,...args},b,lib.id)
  const reply=await api(one,'chat','send',{text:'原库问题',notice:'["offline","mock",4,"term-role"]'});assert.ok(reply.session);await ready.promise
  assert.equal((await api(one,'smart','texts',{group:'first',texts:['雾景'],auto:true})).status,200)
  assert.equal((await call('/switch',{library:two.id},b)).status,200)
@@ -80,7 +88,7 @@ test('切库不取消原库聊天与收录，不串历史，不阻塞其他库�
  assert.fail('后台任务未返回原库')
 })
 test('附件暂存绑定账号和库，上传中不可移除原库',async t=>{
- const {call,a,b,env}=await multi(t),[one,two]=env.libraries
+ const {call,a,b,one,two}=await multi(t)
  await call('/switch',{library:two.id},b)
  const chunk={op:'uploadBook',offset:0,name:'模拟.xlsx',size:2,data:'YQ=='}
  const {uploadId}=await call('/api',chunk,b,two.id);assert.ok(uploadId)
@@ -91,17 +99,16 @@ test('附件暂存绑定账号和库，上传中不可移除原库',async t=>{
  await call('/switch',{library:two.id},a);assert.equal((await call('/api',rest,a,two.id)).status,409)
  await call('/switch',{library:two.id},b);assert.equal((await call('/api',rest,b,two.id)).offset,2)
 })
-test('隐藏原默认库后，没有保存选择的旧页面也必须收到切库保护',async t=>{
- const {call,a,b,env}=await multi(t),[one,two]=env.libraries
- await call('/switch',{library:two.id},a)
- assert.equal((await call('/libraries',{action:'remove',id:one.id},a,two.id)).status,200)
- assert.equal((await call('/api',{op:'favorite',text:'不应写入'},b)).status,412)
- assert.equal((await call('/session',null,b)).current,two.id)
+test('隐藏正在使用的库后，没有保存选择的旧页面也必须收到切库保护',async t=>{
+ const {call,a,b,one,two}=await multi(t)
+ await call('/switch',{library:two.id},b)
+ assert.equal((await call('/libraries',{action:'remove',id:two.id},a,one.id)).status,200)
+ assert.equal((await call('/api',{op:'favorite',text:'不应写入'},b,two.id)).status,412)
+ assert.equal((await call('/session',null,b)).current,one.id)
 })
 test('分库收录仍共享全站两个执行槽',async t=>{
  const gate=Promise.withResolvers();let starts=0
- const {call,a,env}=await multi(t,{config:{analyze:async()=>{starts++;await gate.promise;return {terms:[]}}}})
- const [one,two]=env.libraries
+ const {call,a,one,two}=await multi(t,{config:{analyze:async()=>{starts++;await gate.promise;return {terms:[]}}}})
  const add=(lib,texts)=>call('/api',{op:'smart',action:'texts',auto:true,texts,group:'batch'},a,lib.id)
  try{
   await add(one,['第一条','第二条']);await call('/switch',{library:two.id},a);await add(two,['第三条']);assert.equal(starts,2)
@@ -129,9 +136,9 @@ test('创建预览不写盘，确认只接受当前登录的一次性凭据，�
 test('切库后旧预览失效，确认复核期间退出不创建',async t=>{
  const parent=mkdtempSync(join(tmpdir(),'xk-extra-'));t.after(()=>rmSync(parent,{recursive:true,force:true}))
  const started=Promise.withResolvers(),gate=Promise.withResolvers()
- const {a,call,env}=await multi(t,{config:{folders:{choose:async()=>parent,verify:async()=>{started.resolve();await gate.promise}}}})
+ const {a,call,one,two}=await multi(t,{config:{folders:{choose:async()=>parent,verify:async()=>{started.resolve();await gate.promise}}}})
  const name='确认前退出',preview=async()=>(await call('/libraries',{action:'preview',name},a)).preview
- const [one,two]=env.libraries,old=await preview()
+ const old=await preview()
  await call('/switch',{library:two.id},a);await call('/switch',{library:one.id},a,two.id)
  assert.equal((await call('/libraries',{action:'create',ticket:old.ticket},a)).status,409)
  const next=await preview(),pending=call('/libraries',{action:'create',ticket:next.ticket},a)
@@ -260,7 +267,7 @@ test('正式启动路径在新隔离目录使用注入设置，不接触真实�
  const res=await fetch(origin+'/register',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({name:'隔离管理员',password:randomUUID()})})
  const {token}=await res.json();assert.ok(token)
  const session=await (await fetch(origin+'/session',{headers:{authorization:'Bearer '+token}})).json()
- assert.deepEqual(session.libraries.map(x=>x.name),['团队词库','备用词库']);assert.equal(session.access.owner,true)
+ assert.deepEqual(session.libraries.map(x=>x.name),['团队词库']);assert.equal(session.access.owner,true)
 })
 
 test('候选包只收运行模块，不带账号、模型配置、原插件和测试站点',async()=>{

@@ -51,19 +51,21 @@ function inventory(env){
  return {libraries,catalog:unchanged?undefined:{entries,removed}};
 }
 export function snapshots({marker,format,archive,names,testSite,point,open,openCopy=open,checkIndex=()=>{},restoreCatalog}){
-function summary(dir,ids,current,defaultAdminOwner,data,catalog){
+function summary(dir,ids,current,defaultAdminOwner,data,catalog,anchors){
  const manifests=ids.map(id=>hash(read(join(dir,'libraries',id,'manifest.json'))));
- const index={format:archive,ids,current,defaultAdminOwner,catalog};
+ // 备份里记下哪些是站点内置库；旧备份没有这项时回退到内置库名单长度。
+ const index={format:archive,ids,anchors,current,defaultAdminOwner,catalog};
  return {...index,checksum:hash(JSON.stringify([index,manifests,data]))};
 }
 function inspect(dir){
  point(dir,true);
  exact(dir,['site.json','runtime','libraries']);
- const {ids,current,defaultAdminOwner,catalog}=readJson(join(dir,'site.json'));
+ const {ids,current,defaultAdminOwner,catalog,anchors:declared}=readJson(join(dir,'site.json'));
  check(Array.isArray(ids)&&ids.length>=names.length&&ids.every(id=>typeof id==='string'&&uuid.test(id))&&
   new Set(ids).size===ids.length&&typeof defaultAdminOwner==='boolean','站点索引异常');
- const anchors=ids.slice(0,names.length),external=ids.slice(names.length);
- check(anchors.includes(current),'默认库必须是站点内置库');
+ check(declared===undefined||Array.isArray(declared)&&declared.every(id=>ids.includes(id)),'站点索引异常');
+ const anchorIds=declared??ids.slice(0,names.length),anchors=ids.filter(id=>anchorIds.includes(id)),external=ids.filter(id=>!anchorIds.includes(id));
+  check(anchors.includes(current),'默认库必须是站点内置库');
  if(catalog===undefined)check(!external.length,'恢复点缺少登记目录');
  else{
   check(restoreCatalog&&catalog&&Object.keys(catalog).sort().join()==='entries,removed'&&
@@ -81,16 +83,16 @@ function inspect(dir){
  const {users,data}=accountData(runtime);
  checkIndex(anchors,users,defaultAdminOwner);
  check(read(join(runtime,accounts))===JSON.stringify(data),'恢复点账号异常');
- const entries=ids.map((id,i)=>{
-  const snapshot=join(libs,id);
-  check(verifySnapshot(snapshot,users)===id,'恢复点库编号异常');
-  const {name}=readJson(join(snapshot,'library','.c71-library.json'));
-  if(i<names.length)check(name===names[i],'恢复点库名异常');
-  else check(readJson(join(snapshot,'library','.spaces.json')).siteId===anchors[0],'外部库不属于本站');
-  return {name,id};
- });
- check(read(join(dir,'site.json'))===JSON.stringify(summary(dir,ids,current,defaultAdminOwner,data,catalog)),'站点清单或内容已损坏');
- return {ids,anchors,external,current,defaultAdminOwner,entries:entries.slice(0,names.length),users,data,catalog};
+  const entries=ids.map(id=>{
+   const snapshot=join(libs,id);
+   check(verifySnapshot(snapshot,users)===id,'恢复点库编号异常');
+   const {name}=readJson(join(snapshot,'library','.c71-library.json'));
+   if(anchors.includes(id))check(name.length>0,'恢复点库名异常');
+   else check(readJson(join(snapshot,'library','.spaces.json')).siteId===anchors[0],'外部库不属于本站');
+   return {name,id};
+  });
+ check(read(join(dir,'site.json'))===JSON.stringify(summary(dir,ids,current,defaultAdminOwner,data,catalog,anchorIds)),'站点清单或内容已损坏');
+ return {ids,anchors,external,current,defaultAdminOwner,entries:entries.filter(({id})=>anchors.includes(id)),users,data,catalog};
 }
 function verifySite(dir){
  const {ids,current,users}=inspect(dir);
@@ -124,7 +126,7 @@ function captureSite(config,dir,{locked=false}={}){
    const ids=libraries.map(({root,id})=>{
     captureSnapshot(root,join(dir,'libraries',id),users);return id;
    });
-   save(join(dir,'site.json'),summary(dir,ids,env.current.id,env.defaultAdminOwner,data,catalog));
+   save(join(dir,'site.json'),summary(dir,ids,env.current.id,env.defaultAdminOwner,data,catalog,env.libraries.map(({id})=>id)));
    verifySite(dir);
    return dir;
   });
