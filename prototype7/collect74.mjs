@@ -345,5 +345,16 @@ export function createCollect(root,ctx,h){
   root.onclick=root.oninput=root.onkeydown=root.onchange=root.onpaste=null
   root.ondragover=root.ondragleave=root.ondrop=null
  }
- return {open,dispose,ingest,feedback,forget}
+ function canSwitchLibrary(){
+  if(busy||receipt?.working)return '请等当前收录操作完成后再切换资源库。'
+  if(count())return '收录页有提示词草稿，请先收录或清空，再切换资源库。'
+  if(photos.length)return '收录页有未提交的图片，请先反推或移除，再切换资源库。'
+  return pics?.canSwitchLibrary?.()||''
+ }
+ function restorePictures(rows){images=true;open();return pics.restore(rows)}
+ function recoveryDrafts(){
+  const rows=promptRows().filter(x=>x.text.trim()).map(({text},i)=>({title:`收录草稿 ${i+1}`,text}))
+  return rows.concat(pics?.recoveryDrafts?.()??[])
+ }
+ return {open,dispose,ingest,feedback,forget,canSwitchLibrary,recoveryDrafts,submittedPictures:()=>pics?.submitted(),restorePictures}
 }

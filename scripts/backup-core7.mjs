@@ -36,7 +36,8 @@ function readObject(dir,id){
  const data=bytes(join(dir,'objects',id));check(digest(data)===id,'备份内容校验失败，已停止')
  return data
 }
-export function backups({format:expected,parentOf,open,captureSite,verifySite,fingerprint:identify,expectedIds}){
+export function backups({format:expected,catalogFormat=expected,parentOf,open,captureSite,verifySite,fingerprint:identify,expectedIds}){
+const checksumOf=(format,source,points)=>hash(format===expected?[source,points]:[format,source,points])
 function scope(config,dir){
  parentOf(config,dir)
  const env=open(config)
@@ -53,7 +54,7 @@ function index(dir,site,init=false){
  }
  checkLocation(dir,{parent:true});check(stat(join(dir,'objects'))?.isDirectory())
  const {format,source,points,checksum}=readJson(join(dir,'index.json'))
- check(format===expected&&typeof source==='string'&&/^[a-f0-9]{64}$/.test(source)&&(site===undefined||source===site)&&Array.isArray(points)&&hash([source,points])===checksum,'备份索引不属于本站或已损坏')
+  check((format===expected||format===catalogFormat)&&typeof source==='string'&&/^[a-f0-9]{64}$/.test(source)&&(site===undefined||source===site)&&Array.isArray(points)&&checksumOf(format,source,points)===checksum,'备份索引不属于本站或已损坏')
  let last=0
  const ids=new Set()
  for(const p of points){
@@ -61,10 +62,10 @@ function index(dir,site,init=false){
   ids.add(p.id);last=p.at
   for(const [name,key] of p.files){safePath(name);check(typeof key==='string'&&/^[a-f0-9]{64}$/.test(key))}
  }
- return points
+  return {format,points}
 }
-function publish(dir,site,points){
- put(join(dir,'index.json'),{format:expected,source:site,points,checksum:hash([site,points])})
+function publish(dir,site,points,format=expected){
+  put(join(dir,'index.json'),{format,source:site,points,checksum:checksumOf(format,site,points)})
 }
 function objects(points){return new Set(points.flatMap(p=>p.files.map(([,key])=>key)))}
 function collect(root,relative='',files=[]){
@@ -93,11 +94,11 @@ function exclusive(config,dir,work){
  try{return work()}finally{release()}
 }
 function list(config,dir){
- return exclusive(config,dir,()=>index(dir,expectedIds&&hash(expectedIds(config))).map(({id,at,pinned})=>({id,at,pinned})))
+  return exclusive(config,dir,()=>index(dir,expectedIds&&hash(expectedIds(config))).points.map(({id,at,pinned})=>({id,at,pinned})))
 }
 function unpack(config,dir,id){
  return exclusive(config,dir,()=>{
-  const point=index(dir,expectedIds&&hash(expectedIds(config))).find(p=>p.id===id);check(point,'找不到指定恢复点')
+   const point=index(dir,expectedIds&&hash(expectedIds(config))).points.find(p=>p.id===id);check(point,'找不到指定恢复点')
   return expand(dir,point)
  })
 }
@@ -115,12 +116,12 @@ function save(config,dir,site,pinned){
  return exclusive(config,dir,()=>commitPoint(config,dir,site,pinned))
 }
 function commitPoint(config,dir,site,pinned){
- const points=index(dir,site,true),previous=points.at(-1),stamp=Date.now()
+  const {format,points}=index(dir,site,true),previous=points.at(-1),stamp=Date.now()
  check(!previous||stamp>=previous.at,'系统时间早于上次备份，暂停轮换')
  const fingerprint=identify(config),old=objects(points)
  for(const key of old)readObject(dir,key)
  if(previous?.fingerprint===fingerprint){
-  if(pinned&&!previous.pinned){previous.pinned=true;publish(dir,site,points)}
+   if(pinned&&!previous.pinned){previous.pinned=true;publish(dir,site,points,format)}
   return {id:previous.id,created:false}
  }
  const temp=join(dir,'stage-'+randomUUID())
@@ -135,8 +136,10 @@ function commitPoint(config,dir,site,pinned){
   const copy=expand(dir,point)
   rmSync(copy,{recursive:true})
   const next=retain75([...points,point],stamp),keep=objects(next)
-  publish(dir,site,next)
-  check(hash(index(dir,site))===hash(next))
+   // 旧版不认识登记库，必须让它在轮换前拒绝新版索引。只随首个完整扩展快照发布，不回降。
+   const nextFormat=format!==catalogFormat&&readJson(join(temp,'site.json')).catalog?catalogFormat:format
+   publish(dir,site,next,nextFormat)
+   check(hash(index(dir,site))===hash({format:nextFormat,points:next}))
   try{for(const key of old)if(!keep.has(key))unlinkSync(join(dir,'objects',key))}
   catch{console.warn('新恢复点已生效，部分旧文件未清理。')}
   return {id:point.id,created:true}
@@ -162,7 +165,7 @@ function startBackups(config,dir){
   try{
    if(identity(env.runtime).users().length)perform(false)
    else if(stat(dir)||env.libraries.some(l=>readJson(join(l.root,'.c71-owner.json')).owner))throw Error('账号缺失')
-  }catch{console.warn('自动备份未完成，请核对站点、备份目录与可用空间。')}
+  }catch{console.warn('自动备份未完成，请检查是否有资源库离线，并核对站点、备份目录与可用空间。')}
  }
  tick() // 补查停机期间的变化；首次空站等待注册。
  const timer=setInterval(tick,interval);timer.unref?.()

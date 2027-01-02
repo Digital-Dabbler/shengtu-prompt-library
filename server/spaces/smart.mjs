@@ -28,17 +28,19 @@ function remember(j,r){
  j.duplicates=(j.duplicates||0)+(r.reusedTerms||0)
  return r
 }
-export function smartIntake(analyze){
+export function smartIntake(analyze,pool={slots:0,waiting:new Set()}){
  const active=new Map(),originals=new Map()
- let slots=0,closed=false
+ let closed=false
  function pump(){
   for(const x of active.values()){
-   if(closed||slots>=2)return
+   if(closed)return
    if(x.started)continue
-   x.started=true;slots++
+   if(pool.slots>=2){pool.waiting.add(pump);return}
+   x.started=true;pool.slots++
    x.work(x.controller.signal).catch(()=>console.warn('智能收录记录写入失败，请核对个人词库。')).finally(()=>{
     for(const id of x.ids)if(active.get(id)===x)active.delete(id)
-    slots--;pump()
+    pool.slots--
+    for(const next of [...pool.waiting]){pool.waiting.delete(next);next();if(pool.slots>=2)break}
    })
   }
  }
@@ -140,7 +142,7 @@ export function smartIntake(analyze){
   function schedule(jobs){
    check(analyze,'模型尚未启用，仍可直接收录。')
    for(const job of jobs){
-    job.state=slots<2?'running':'queued';job.at=stamp();delete job.error;delete job.waitFor
+    job.state=pool.slots<2?'running':'queued';job.at=stamp();delete job.error;delete job.waitFor
    }
    write(data)
    async function work(signal){
@@ -159,7 +161,7 @@ export function smartIntake(analyze){
     catch(e){
      if(['所选模型不支持图片，未发送图片。','模型没有返回完整的分析结果。','智能分析超时。','无法启动智能分析，请检查 pi 安装和模型配置。'].includes(e?.message))reason=e.message
     }
-    const wait=finishTurn(store);if(wait)await wait
+    const wait=finishTurn(store,signal);if(wait)await wait
     if(signal.aborted)return
     for(const job of live)if(active.get(job.id)===task)finish(job,output?.get(job.id),reason)
    }
@@ -184,7 +186,7 @@ export function smartIntake(analyze){
       check(typeof output.prompt==='string'&&output.prompt.trim()&&output.prompt.length<=12000,'没有得到可用的提示词，请重试。')
        row.title=promptTitle(output.title)||row.title
        row.text=output.prompt;row.terms=items;row.matches=matched.flatMap(termKeys)
-      autoSave(row);originals.delete(job.id)
+      autoSave(row)
      }else{
        const result=run({op:'smartSave',parent:job.batch,termOrigin:'文字提词',terms:items,title:job.autoTitle?output.title:undefined,...source(job)})
        row.title=result.item.title;row.added=result.added;row.newTerms=result.newTerms
@@ -196,6 +198,7 @@ export function smartIntake(analyze){
      if(row.state==='done')try{autoSave(follower)}catch{follower.state='failed';follower.error='保存失败，请核对历史。'}
     }
     write(latest)
+    if(image&&row.state==='done')originals.delete(job.id)
     if(image&&originals.has(job.id))setTimeout(()=>{if(!active.has(job.id))originals.delete(job.id)},900000).unref()
   }
   const members=data.jobs.filter(j=>j.group===group)
@@ -346,6 +349,6 @@ export function smartIntake(analyze){
    default:throw Error('未知收录操作')
   }
  }
- return {dispatch,setAnalyzer(next){check(!active.size,'有任务正在执行');analyze=next},busy:()=>active.size>0,close(){closed=true;for(const id of active.keys())stop(id);originals.clear()},
+ return {dispatch,setAnalyzer(next){check(!active.size,'有任务正在执行');analyze=next},busy:()=>active.size>0,close(){closed=true;pool.waiting.delete(pump);for(const id of active.keys())stop(id);originals.clear()},
    undo(account,batch){for(const [id,x] of active)if(batch&&x.account===account&&x.parents.get(id)===batch)stop(id)}}
 }

@@ -413,13 +413,13 @@ test('图组拒绝越界、重复、远程来源和额外动作',async()=>{
   const h=await gallery({type:'gallery',title:'选图',indices:[1],...extra});assert.doesNotMatch(h.root.innerHTML,/class="ch-gallery"/);assert.match(h.root.innerHTML,/ch-code/)
  }
 })
-function mount(messages=[]){
+function mount(messages=[],scope={}){
  const events={},work={},requests=[],copies=[],log={scrollTop:0,scrollHeight:500,clientHeight:100}
  const doc={getElementById:()=>work,addEventListener:(name,fn)=>events[name]=fn}
  let input={name:'text',focus(){doc.activeElement=input},setSelectionRange(start,end){Object.assign(input,{selectionStart:start,selectionEnd:end})}}
  const root={ownerDocument:doc,dataset:{},contains:el=>el===input||el===root,addEventListener:(name,fn)=>events[name]=fn,
   querySelector:q=>q==='.dk-log'?root.dataset.mode==='mini'?null:log:q==='textarea'?input:null}
- const ctx={icon,esc,toast(){},epoch:()=>0,changed(){},copy:(...args)=>copies.push(args),confirm:async()=>true,
+ const ctx={icon,esc,toast(){},epoch:()=>0,changed(){},copy:(...args)=>copies.push(args),confirm:async()=>true,...scope,
   api:async req=>{requests.push(req);if(req.action==='new')messages=[]
    if(req.action==='send')messages=[{id:'sent',role:'user',text:req.text}]
   const session={id:'s',title:'测试',messages};return {session,sessions:[session],enabled:true,canRename:true}}}
@@ -433,6 +433,137 @@ function mount(messages=[]){
  return {root,work,dock,requests,click,outside,copies,ctx,log,doc,input,focus:()=>events.focusin({target:input}),composition:name=>events[name]({target:input}),
   text(value){input.value=value;root.oninput({target:input})}}
 }
+
+function libraries(){
+ let account='甲',library='A',epoch=0
+ const ui=mount([],{accountId:()=>account,libraryId:()=>library,epoch:()=>epoch,chatAccount:account})
+ return {...ui,switchTo(id,user=account){account=user;library=id;epoch++;return ui.dock.switchLibrary()}}
+}
+test('切库：同名会话和素材按账号与库恢复，保留选区，不自动发送',async()=>{
+ const ui=libraries()
+ await ui.click('open');ui.dock.add({id:'x',title:'一号'});ui.text('最初的草稿');ui.input.setSelectionRange(1,4);ui.outside()
+ assert.equal(ui.dock.canSwitchLibrary(),'')
+ await ui.switchTo('B');assert.ok(!ui.dock.has('x'));assert.doesNotMatch(ui.root.innerHTML,/最初的草稿/)
+ await ui.click('open');ui.text('第二份');ui.outside();ui.input.setSelectionRange(0,0)
+ await ui.switchTo('A','乙');assert.ok(!ui.dock.has('x'));assert.doesNotMatch(ui.root.innerHTML,/最初的草稿|第二份/)
+ await ui.switchTo('A','甲');assert.equal(ui.requests.at(-1).sessionId,'s');assert.ok(ui.dock.has('x'))
+ assert.equal(ui.root.dataset.mode,'mini');await ui.focus();assert.match(ui.root.innerHTML,/一号.*最初的草稿/s)
+ assert.deepEqual([ui.input.selectionStart,ui.input.selectionEnd],[1,4]);ui.outside()
+ await ui.switchTo('B');assert.match(ui.root.innerHTML,/第二份/);assert.ok(ui.requests.every(x=>x.action==='list'))
+ ui.dock.reset();await ui.switchTo('A');assert.ok(!ui.dock.has('x'))
+})
+test('切库：原库后台生成不停止，迟到进度不显示在新库，再回来按会话核实并恢复未发追加',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const ui=libraries(),gate=Promise.withResolvers();t.after(ui.dock.reset)
+ let running=true
+ ui.ctx.api=async q=>{
+  ui.requests.push(q);if(q.action==='progress')return gate.promise
+  return {session:{id:'old',running,messages:running?[]:[reply]},sessions:[],enabled:true,privacy:{native:true},canPollProgress:true}
+ }
+ await ui.click('open');ui.text('未发追加');ui.outside();t.mock.timers.tick(1500)
+ assert.equal(ui.dock.canSwitchLibrary(),'');await ui.switchTo('B');ui.text('别库草稿')
+ gate.resolve({sessionId:'old',running:true,analysis:{id:'a',text:'迟到分析'}});await new Promise(r=>setImmediate(r))
+ assert.doesNotMatch(ui.root.innerHTML,/迟到分析|未发追加/);running=false
+ await ui.switchTo('A');assert.equal(ui.requests.at(-1).sessionId,'old');await ui.focus()
+ assert.match(ui.root.innerHTML,/一条演练回复.*未发追加/s);assert.doesNotMatch(ui.root.innerHTML,/别库草稿/)
+ assert.ok(ui.requests.every(q=>['list','progress'].includes(q.action)))
+})
+test('切库：即使模型和账号一致，新库仍独立确认费用',async t=>{
+ const ui=libraries(),storage=new Map(),original=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}})
+ t.after(()=>{if(original)Object.defineProperty(globalThis,'localStorage',original);else delete globalThis.localStorage})
+ await ui.click('open');ui.text('测试');const pending=ui.click('send');await ui.click('confirmNotice');await pending
+ ui.outside();await ui.switchTo('B');await ui.click('open');ui.text('另一次');const next=ui.click('send')
+ assert.match(ui.root.innerHTML,/关于模型费用/);await ui.click('dismissNotice');await next
+ assert.equal(ui.requests.filter(q=>q.action==='send').length,1)
+})
+
+test('切库：恢复会话失败后重试只查原会话，不能把草稿发送给默认会话',async()=>{
+ const ui=libraries();await ui.click('open');ui.text('指定会话草稿');ui.outside();await ui.switchTo('B')
+ const api=ui.ctx.api
+ ui.ctx.api=async()=>{throw Error('暂时离线')}
+ await ui.switchTo('A');assert.match(ui.root.innerHTML,/暂时离线/);assert.match(ui.root.innerHTML,/指定会话草稿/)
+ ui.ctx.api=api;await ui.click('refreshChat');assert.deepEqual(ui.requests.at(-1),{op:'chat',action:'list',sessionId:'s'})
+})
+test('切库：返回时已删除的会话不允许把原草稿直接附到其他会话',async()=>{
+ const ui=libraries();await ui.click('open');ui.text('仅给原会话');ui.outside();await ui.switchTo('B')
+ ui.ctx.api=async q=>{ui.requests.push(q);return {session:{id:'other',messages:[reply]},sessions:[],enabled:true}}
+ await ui.switchTo('A');assert.match(ui.root.innerHTML,/原会话/);assert.match(ui.root.innerHTML,/仅给原会话/)
+ await ui.click('refreshChat');assert.equal(ui.requests.at(-1).sessionId,'s');assert.doesNotMatch(ui.root.innerHTML,/一条演练回复/)
+})
+test('切库：恢复失败后新建会话为空，原会话恢复时仍有原草稿和素材',async()=>{
+ const ui=libraries();await ui.click('open');ui.text('原草稿');ui.dock.add({id:'x',title:'原素材'});ui.outside();await ui.switchTo('B')
+ ui.ctx.api=async()=>{throw Error('离线')};await ui.switchTo('A');await ui.click('open')
+ ui.ctx.api=async q=>({session:{id:q.action==='new'?'new':q.sessionId,messages:[]},sessions:[{id:'s'}],enabled:true})
+ await ui.click('new');assert.equal(ui.dock.chatId(),'new');assert.doesNotMatch(ui.root.innerHTML,/原草稿|原素材/);assert.ok(!ui.dock.has('x'))
+ ui.text('新草稿');await ui.click('chooseChat');assert.equal(ui.dock.chatId(),'s');assert.match(ui.root.innerHTML,/原素材.*原草稿/s)
+})
+test('切库：过期只读提取同账户各库的本地文字与手改，排除服务端消息和其他账户',async()=>{
+ const ui=libraries();ui.ctx.libraryName=id=>'库'+id
+ ui.ctx.api=async()=>({session:{id:'s',messages:[promptReply]},sessions:[],enabled:true})
+ await ui.click('open');ui.text('甲一');ui.root.oninput({target:{name:'replyBody',dataset:{i:'0'},value:'手改内容'}});ui.outside()
+ await ui.switchTo('B','乙');ui.text('乙的秘密');await ui.switchTo('C','甲');ui.text('甲二')
+ ui.ctx.api=()=>assert.fail('读取本地草稿不能联网')
+ const rows=ui.dock.recoveryDrafts();assert.deepEqual(rows.map(r=>r.text).sort(),['甲一','甲二','手改内容'].sort())
+ assert.match(rows.find(r=>r.text==='甲一').title,/库A/);assert.match(rows.find(r=>r.text==='甲二').title,/库C/)
+ assert.doesNotMatch(JSON.stringify(rows),/原文|结束|乙的秘密/)
+})
+test('切库：收录提交时遇到过期，独立入口能读取锁定表单与隐藏页原稿',async()=>{
+ const {createSmart}=await import('../prototype7/smart7.mjs'),{createCollect}=await import('../prototype7/collect74.mjs')
+ let epoch=0
+ const form={},host={querySelector:q=>q==='[data-form]'?form:{}},root={classList:{remove(){}},ownerDocument:{createElement:()=>host,addEventListener(){}},replaceChildren(){}}
+ const ctx={esc,icon,epoch:()=>epoch,libraryId:()=>'a',accountId:()=>'u',api:async q=>{
+  if(q.action==='settings')return {enabled:true,auto:false}
+  epoch++;throw Object.assign(Error('412'),{stale:true})
+ }}
+ const smart=createSmart(root,ctx,null,createCollect);await smart.reset();await smart.ingest({kind:'text',text:'第一张卡片'})
+ host.oninput({target:{name:'compose',value:'未完成\n正文'}})
+ const click=c74=>host.onclick({target:{closest:()=>({dataset:{c74}})}})
+ await click('images');assert.deepEqual(smart.recoveryDrafts().map(x=>x.text),['第一张卡片','未完成\n正文'])
+ await click('texts');await click('collect');assert.equal(epoch,1)
+ assert.deepEqual(smart.recoveryDrafts().map(x=>x.text),['第一张卡片','未完成\n正文']);assert.equal(epoch,1)
+})
+test('切库：附件整理中和未发送时阻止，移除后可切换',async()=>{
+ const ui=libraries(),file=new File(['附件'],'demo.txt')
+ const adding=ui.root.onchange({target:{type:'file',files:[file]}})
+ assert.ok(ui.dock.canSwitchLibrary());await adding
+ assert.match(ui.dock.canSwitchLibrary(),/附件/);await ui.click('detachFile');assert.equal(ui.dock.canSwitchLibrary(),'')
+})
+test('切库：收录页隐藏的文字和图片草稿也受保护，清空后放行',async()=>{
+ const {createSmart}=await import('../prototype7/smart7.mjs'),{createCollect}=await import('../prototype7/collect74.mjs')
+ const host={querySelector:()=>({})},root={classList:{remove(){}},ownerDocument:{createElement:()=>host,addEventListener(){}},replaceChildren(){}}
+ const ctx={esc,icon,epoch:()=>0,libraryId:()=>'a',accountId:()=>'u',api:async()=>({enabled:true}),confirm:async()=>true}
+ const smart=createSmart(root,ctx,null,(node,c,h)=>createCollect(node,c,{...h,compressImage:async()=>'preview'}))
+ const click=c74=>host.onclick({target:{closest:()=>({dataset:{c74}})}})
+ await smart.reset();assert.equal(smart.canSwitchLibrary(),'')
+ host.oninput({target:{name:'compose',value:'输入中'}});await click('images');assert.match(smart.canSwitchLibrary(),/草稿/)
+ await smart.ingest({kind:'image',file:{type:'image/png'}});await click('texts');await click('clear');assert.match(smart.canSwitchLibrary(),/图片/)
+ await click('images');await click('clear');assert.equal(smart.canSwitchLibrary(),'');await smart.switchLibrary()
+})
+test('切库：已提交图片可后台完成，返回时恢复结果；手改未收录则阻止切出',async t=>{
+ const {createSmart}=await import('../prototype7/smart7.mjs'),{createCollect}=await import('../prototype7/collect74.mjs'),{createPics}=await import('../prototype7/pics74.mjs')
+ let library='a',epoch=0,host,pics,job
+ const children=[],list={children,querySelector:()=>children[0],append(n){children.push(n)}}
+ const root={classList:{remove(){}},ownerDocument:{addEventListener(){},createElement(){
+  children.length=0
+  pics={ownerDocument:{createElement:()=>({dataset:{}})},querySelector:q=>q==='.p74list'?list:q==='[name=p74All]'?null:{}}
+  return host={querySelector:q=>q==='[data-pics]'?pics:{}}
+ }},replaceChildren(){}}
+ const calls=[],ctx={esc,icon,epoch:()=>epoch,libraryId:()=>library,accountId:()=>'u',api:async q=>{
+  calls.push([library,q.action]);if(q.action==='settings')return {enabled:true,imageAuto:false}
+  if(q.action==='reverse')return job={id:'one',index:0,group:q.group,state:'running'}
+  if(q.action==='get')return {...job,state:'done',text:'后台结果'}
+ }}
+ const smart=createSmart(root,ctx,null,(node,c,h)=>createCollect(node,c,{...h,compressImage:async()=>'preview',highQuality:async()=>'demo'}),createPics)
+ t.after(()=>smart.reset());await smart.reset();await smart.ingest({kind:'image',file:{type:'image/png'}})
+ await host.onclick({target:{closest:()=>({dataset:{c74:'infer'}})}});await new Promise(r=>setImmediate(r))
+ assert.equal(smart.canSwitchLibrary(),'');library='b';epoch++;await smart.switchLibrary();assert.equal(children.length,0)
+ library='a';epoch++;await smart.switchLibrary();await new Promise(r=>setImmediate(r))
+ assert.match(children[0].innerHTML,/后台结果/);assert.equal(pics.hidden,false)
+ assert.deepEqual(calls.filter(([,a])=>a!=='settings'),[['a','reverse'],['a','get']])
+  pics.oninput({target:{name:'p74Text',value:'尚未收录的修改',dataset:{key:'0'}}});assert.match(smart.canSwitchLibrary(),/修改/)
+ epoch++;assert.deepEqual(smart.recoveryDrafts().map(r=>r.text),['尚未收录的修改'])
+})
 
 test('原生 Pi 会话只上报真实工具阶段，不转发参数、返回正文或模型消息',async t=>{
  const {ModelRuntime}=await import('../server/pi-sdk/node_modules/@earendil-works/pi-coding-agent/dist/index.js')

@@ -203,11 +203,20 @@ export function instantUndo(out,ctx){
 }
 
 export async function workspace7(ctx){
- let cancelConfirm,stopWatching
- const live=ctx.live&&{...ctx.live,invalidate(status){stopWatching?.();cancelConfirm?.();ctx.live.invalidate?.(status)}}
+ let cancelConfirm,stopWatching,invalid=false
+ const live=ctx.live&&{...ctx.live,invalidate(status){
+  invalid=true;ctx.draftScope=null;stopWatching?.();cancelConfirm?.();ctx.disconnectDrafts?.()
+  if(status===412&&ctx.independentLibraries){
+   ctx.libraryExpired=true
+   return ctx.onLibraryExpired?.()
+  }
+  ctx.live.invalidate?.(status)
+ }}
  const client=client7(fetch,live),session=await client.start()
  const {libraries,categoryNames,user,current}=session
- if(ctx.live)ctx.draftScope=JSON.stringify([user.id,current])
+ if(ctx.live)Object.assign(ctx,{draftScope:JSON.stringify([user.id,current]),accountId:()=>user.id,
+  libraryId:()=>session.current,libraryName:id=>session.libraries.find(l=>l.id===id)?.name??id,
+  independentLibraries:session.independentLibraries===true})
  const accounts=ctx.live?[user]:session.accounts
  const index=ctx.live?libraries.findIndex(l=>l.id===current):0
  if(index<0)throw Error('当前资源库不可用，请联系管理员')
@@ -240,7 +249,7 @@ export async function workspace7(ctx){
  const report=e=>{if(!e.stale)toast(e.message)}
  // 每张卡只回答发起它的请求；并发请求不排队，避免稍后误确认过期操作。
  function confirm(title,lines=[],label='确认'){
-  if(cancelConfirm||(live&&epoch()!==0))return Promise.resolve(false)
+  if(cancelConfirm||invalid)return Promise.resolve(false)
   const ticket=epoch()
   return new Promise((resolve,reject)=>{
    const dialog=document.createElement('dialog'),heading=document.createElement('h2')
@@ -280,7 +289,7 @@ export async function workspace7(ctx){
    if(ticket!==serial)return
    access=rights
    const synced=await ctx.syncSharing?.()
-   if(ticket!==serial||live&&epoch()!==0)return
+   if(ticket!==serial||invalid)return
    ctx.update(rows)
    if(tracking){
     baseline=stamp;sharedPublic=synced?stamp.public:undefined
@@ -289,8 +298,8 @@ export async function workspace7(ctx){
   }finally{if(ticket===serial)loading=false}
  }
  async function checkChanges(){
-  if(!baseline||loading||epoch()!==0)return
-  const ticket=serial,current=()=>ticket===serial&&epoch()===0
+  if(!baseline||loading||invalid)return
+  const ticket=serial,current=()=>ticket===serial&&!invalid
   const next=await api({op:'changes'})
   if(!current())return
   const rights=JSON.stringify(next.access)!==JSON.stringify(baseline.access)
@@ -327,9 +336,15 @@ export async function workspace7(ctx){
  const modelAdmin=live&&user.admin===true&&session.modelAdmin===true
   ?(await import('./model-admin712.mjs')).openModelAdmin.bind(null,ctx):null
   return {save,history,report,index,user,modelAdmin,memberAdmin:!!live&&user.admin===true&&session.memberAdmin===true,access:()=>access,accounts:accounts.map(a=>a.name),libs:libraries.map(l=>l.name),
- checkChanges,
- logout(){stopWatching?.();cancelConfirm?.();return client.logout()},
- switchLibrary(index){cancelConfirm?.();return client.switchLibrary(index)},
+ checkChanges,libraryAction:client.libraryAction,
+ logout(){invalid=true;stopWatching?.();cancelConfirm?.();return client.logout()},
+ async switchLibrary(target){
+  cancelConfirm?.();await client.switchLibrary(target)
+  if(!ctx.independentLibraries)return
+  stopWatching?.();stopWatching=null;baseline=sharedPublic=undefined
+  serial++;sequence++;access={};loading=false;feedback.reset();recovery.reset()
+  ctx.draftScope=JSON.stringify([user.id,session.current])
+ },
  async select(user,lib){
   cancelConfirm?.();feedback.reset();recovery.reset();serial++;access=ctx.live?session.access:await client.switchTo(user,lib);await ctx.refresh()
  }}

@@ -291,7 +291,8 @@ export function createPiChat(config){
    try{await opened?.runtime?.dispose?.()}catch{console.warn('独立模型关闭失败')}
    if(root)try{rmSync(root,{recursive:true,force:true})}catch{console.warn('小库临时目录未能清理')}
   }
-  const wait=finishTurn(store);if(wait)await wait
+  const wait=finishTurn(store,signal)
+  if(wait)try{await wait}catch(e){jobs.delete(job);throw e}
   if(!jobs.delete(job))return
   const data=load(store,file,job.account),current=data.sessions.find(s=>s.id===session.id)
   if(!current)return
@@ -495,5 +496,5 @@ export function createPiChat(config){
    return {id,title,...Number.isFinite(stamp)&&stamp>0&&{updatedAt:stamp}}
   })}
  }
- return {dispatch,busy:()=>jobs.size>0,close(){for(const job of jobs)cancel(job)}}
+ return {dispatch,busy:store=>store?[...jobs].some(job=>job.store===store):jobs.size>0,close(){for(const job of jobs)cancel(job)}}
 }

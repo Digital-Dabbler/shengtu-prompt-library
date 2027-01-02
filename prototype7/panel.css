@@ -1,4 +1,19 @@
 #menu .rc7 input{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px 12px}
+#menu .lib-picker input{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:8px}
+#menu [data-lib-path]{overflow-wrap:anywhere;white-space:pre-wrap;background:var(--soft);padding:8px 12px;border-radius:8px;margin-bottom:8px;user-select:text}
+#menu .lib-list{max-height:48dvh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:4px}
+#menu .lib-row{display:flex;align-items:center;gap:4px}
+#menu .lib-row button{min-width:0;padding:8px;gap:8px;min-height:40px}
+#menu .lib-row span{min-width:0;flex:1}
+#menu .lib-row strong,#menu .lib-row span small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#menu .lib-row small{line-height:16px;flex:none}
+#menu .lib-row b,#menu .lib-row [aria-current=true]{color:var(--accent)}
+#menu .lib-row [data-lib=more]{width:40px;flex:none;justify-content:center;color:var(--muted);font-size:18px}
+#menu .lib-row :disabled{color:var(--muted)}
+#menu .lib-picker [data-lib=remove]{color:light-dark(#ad3428,#ffa79c)}
+.lib-expired :is(select,textarea){display:block;width:100%;min-width:0;margin:8px 0;padding:8px;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+.lib-expired textarea{resize:vertical;max-height:40dvh}
+.lib-expired [data-copy]{background:var(--accent);color:var(--paper)}
 #menu .rc7 h3{font-size:13px;color:var(--muted);margin:18px 0 2px}
 #menu .rc-row{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line)}
 #menu .rc-row button{padding:10px 4px;justify-content:flex-start;min-width:0;gap:10px}

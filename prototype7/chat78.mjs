@@ -87,10 +87,11 @@ function branchPictures(session,id){
 }
 
 export function mountChat(root,ctx){
- const galleries=[],picturePicks=new Map()
- const choices=replyChoices(),copyReplies=new Map()
+ const galleries=[],copyReplies=new Map(),libraries=new Map()
+ const scope=()=>ctx.libraryId?JSON.stringify([ctx.accountId(),ctx.libraryId()]):ctx.chatAccount
+ let library,drafts,choices,picturePicks,restoreId
  const inputField=()=>root.querySelector('textarea[name=text]')??root.querySelector('textarea')
- const {esc,icon}=ctx,drafts=new Map(),expanded=new WeakSet(),codes=[],deferred=new Set(),receipts=new Set()
+ const {esc,icon}=ctx,expanded=new WeakSet(),codes=[],deferred=new Set(),receipts=new Set()
  let parseAccepted=false,paused,ideas,offers=[]
  let browsing=false,editingTitle=false,canRename=false,canPollProgress=false,readingTop=0
  let session,sessions,enabled,draft,mode,busy,error,timer,serial=0,privacy,accepted
@@ -141,13 +142,45 @@ export function mountChat(root,ctx){
  }
  let composing,afterComposition,miniPosition
  root.dataset.chat78=''
- function reset(){
-  choices.clear()
-  picturePicks.clear()
+ function reset(){libraries.clear();loadLibrary()}
+ // 资源库失效后不重新请求会话；只提供本账号在本页输入的文字。
+ function recoveryDrafts(){
+  const rows=[]
+  for(const [key,state] of [[library,{draft,drafts}],...libraries]){
+   const [account,id]=ctx.libraryId?JSON.parse(key):[key]
+   if(account!==(ctx.accountId?.()??ctx.chatAccount))continue
+   const prefix=id?`${ctx.libraryName?.(id)??id} · `:''
+   const add=(title,text)=>{if(text?.trim())rows.push({title:prefix+title,text})}
+   for(const d of new Set([state.draft,...state.drafts.values()])){
+    add('聊天草稿',d.text);add('追加要求',d.steer);add('会话标题',d.pendingTitle)
+    for(const text of d.replyEdits?.values()??[])add('回复手改',text)
+    for(const edits of d.terms?.values()??[])for(const edit of edits)if(edit)add('小词手改',Object.values(edit.changes).join('\n'))
+   }
+  }
+  return rows
+ }
+ function canSwitchLibrary(){
+  if(busy||question||composing)return '请先完成当前输入、确认或提交，再切换资源库。'
+  if([draft,...drafts.values()].some(d=>d.files.length||d.images.length))return '小库有未发送的附件，请先发送或移除，再切换资源库。'
+  return ''
+ }
+ async function switchLibrary(){
+  // 只在本页保留草稿和会话编号；不缓存服务端消息、授权、确认框或轮询。
+  choices.reset()
+  libraries.set(library,{draft,drafts,choices,picturePicks,id:session?.id??restoreId,position:paused??miniPosition??inputPosition()})
+  loadLibrary()
+  if(restoreId)await run('list',current(),false,true)
+ }
+ function loadLibrary(){
+  library=scope()
+  const saved=libraries.get(library)
+  libraries.delete(library)
+  drafts=saved?.drafts??new Map();choices=saved?.choices??replyChoices();picturePicks=saved?.picturePicks??new Map()
   answer(false);finishClock();notice=dismissed=null;durations.clear();votes.clear()
   browsing=editingTitle=canRename=canPollProgress=false;readingTop=0;miniPosition=composing=afterComposition=null
   ideas=openingIdeas();offers=[]
-  clearTimeout(timer);serial++;drafts.clear();deferred.clear();receipts.clear();draft=fresh();session=null;sessions=[];enabled=null
+  clearTimeout(timer);serial++;deferred.clear();receipts.clear();draft=saved?.draft??fresh();session=null;sessions=[];enabled=null
+  restoreId=saved?.id;miniPosition=saved?.position
   privacy=accepted=null;paused=null;parseAccepted=false;busy=false;mode='mini';error='';draw()
  }
  const hasMessages=()=>!!session?.messages?.length
@@ -222,7 +255,7 @@ export function mountChat(root,ctx){
  }
  const pendingChange=m=>m?.proposal&&!m.approving&&!m.approved&&!m.rejected&&!m.undone
  const linkedTerms=m=>m.proposal.action==='batch'&&session.messages.some(source=>source.termDraft?.proposalId===m.id)
- const cardKey=m=>`swc:proposal:${ctx.chatAccount}:${session.id}:${m.id}`
+ const cardKey=m=>`swc:proposal:${scope()}:${session.id}:${m.id}`
  function saveChoice(m){
   if(!ctx.chatAccount)return
   const excluded=[...draft.excluded?.get(m.id)??[]]
@@ -314,7 +347,7 @@ export function mountChat(root,ctx){
  // 首次聚焦只读会话，不锁定或重绘正在输入的迷你框。
  async function focusChat({target},fromCount=false){
   if(target.name!=='text'||mode!=='mini'||busy||question)return
-  const loading=enabled===null&&(fromCount||root.ownerDocument.activeElement===target)
+  const loading=enabled===null&&!restoreId&&(fromCount||root.ownerDocument.activeElement===target)
   if(canPreview())restoreChat(true)
   if(!loading)return
   const input=inputField()
@@ -370,7 +403,7 @@ export function mountChat(root,ctx){
   return parts.length?'本轮：'+parts.join('、'):''
  }
  async function confirmParse(active){
-  const key=ctx.chatAccount&&`swc:chat-parse:${ctx.chatAccount}`
+  const key=scope()&&`swc:chat-parse:${scope()}`
   if(key)try{parseAccepted=localStorage.getItem(key)==='1'||parseAccepted}catch{}
   if(parseAccepted)return true
   if(!await ask('解析文档？',parseInfo+'发送后，文件名和解析文字会存入会话历史并供模型使用。','继续解析')||!active())return false
@@ -435,7 +468,7 @@ export function mountChat(root,ctx){
   if(m?.role!=='assistant'||!m.termDraft?.items?.length||m.termDraft.proposalId||m.approving)return []
   const {finished}=m.termDraft
   draft.terms??=new Map()
-  const key=JSON.stringify([ctx.chatAccount,session.id,m.id])
+  const key=JSON.stringify([scope(),session.id,m.id])
   const edits=draft.terms.get(key)??[]
   draft.terms.set(key,edits)
   return m.termDraft.items.flatMap((source,index)=>{
@@ -530,7 +563,7 @@ export function mountChat(root,ctx){
   const note=m.attachmentNote?`<small>${esc(m.attachmentNote)}</small>`:''
   if(m.role==='user')return `<div class="dk-brief" aria-label="第 ${i+1} 条">${from}<p>${esc(m.text)}</p>${refs}${attachments(m,i)}${note}
    ${!session.running&&i===session.messages.length-1?retry:''}</div>`
-  const interactive=m.role==='assistant'&&!m.recovered&&!finished?choices.forReply(ctx.chatAccount,session.id,m.id,locked,(...args)=>galleryCard(m.id,...args)):undefined
+  const interactive=m.role==='assistant'&&!m.recovered&&!finished?choices.forReply(scope(),session.id,m.id,locked,(...args)=>galleryCard(m.id,...args)):undefined
   const body=renderMarkdown(m.text,codes,interactive,getText=>copyReplies.set(i,getText))
   const recovered=m.recovered&&!m.localReceipt?`<strong>${m.analysisComplete?'专用分析结果':'已保留中断前的成果'}</strong>`:''
   const content=m.localReceipt?'':(m.operation&&!m.recovered||m.termDraft?.items?.length)&&m.text?`<details><summary>模型原文（不是执行回执）</summary>${body}</details>`:body
@@ -648,6 +681,11 @@ export function mountChat(root,ctx){
    clock.unref?.()
   }
   fitInput(inputField())
+  if(mode==='mini'&&miniPosition?.start!=null){
+   const input=inputField()
+   input?.setSelectionRange(miniPosition.start,miniPosition.end)
+   if(input)input.scrollTop=miniPosition.scroll
+  }
   const log=root.querySelector('.dk-log');if(log)log.scrollTop=hasMessages()?log.scrollHeight:0
  }
  function render(){
@@ -692,7 +730,7 @@ export function mountChat(root,ctx){
     ${composer(items,locked)}
    </div><div class="ch-peek" popover="manual" role="tooltip"></div>`
  }
- function current(){return session?{sessionId:session.id}:{}}
+ function current(){const sessionId=session?.id??restoreId;return sessionId?{sessionId}:{}}
  async function run(action,args={},poll=false,keepDraft=false){
   if(busy)return
   const previousAnalysis=session?.analysis?.id
@@ -706,7 +744,7 @@ export function mountChat(root,ctx){
    }
    if(action==='send'||action==='retry'||action==='steer'){
     const notice=JSON.stringify([privacy?.provider,privacy?.model,privacy?.version,...privacy?.termRole?['term-role']:[]])
-    const key=ctx.chatAccount&&`swc:chat-notice:${privacy?.native===true?'native:':''}${ctx.chatAccount}`
+    const key=scope()&&`swc:chat-notice:${privacy?.native===true?'native:':''}${scope()}`
     if(key)try{accepted=localStorage.getItem(key)??accepted}catch{}
     if(accepted!==notice){
      const ok=await ask('关于模型费用',policy({enabled,privacy},true),'同意并继续')
@@ -745,6 +783,7 @@ export function mountChat(root,ctx){
    }
    let result=await ctx.api(request)
    if(!active())return
+   if(action==='list'&&restoreId&&result.session?.id!==restoreId)throw Error('未能恢复原会话，草稿已保留，请重新读取。')
    if(result.confirmBatch){
     const {images,groups,maxCalls,token}=result.confirmBatch
     finishClock()
@@ -755,7 +794,10 @@ export function mountChat(root,ctx){
     if(result.confirmBatch)throw Error('分批确认已失效，请重新发送。')
    }
    if(!active())return
-   if(action==='send'&&!keepDraft)draft={...fresh(),excluded:draft.excluded,terms:draft.terms}
+   if(action==='new'&&restoreId){
+    drafts.set(restoreId,draft);draft=fresh()
+   }
+   if(action==='send'&&!keepDraft)draft={...fresh(),excluded:draft.excluded,terms:draft.terms,replyEdits:draft.replyEdits}
    if(keepDraft&&result.session?.running&&materialCount()+draft.text.length)draft.waitForReply=true
    if(action==='steer')draft.steer=''
    if(draft.steer&&!result.session?.running){
@@ -765,6 +807,7 @@ export function mountChat(root,ctx){
    if(action==='deleteSession')drafts.delete(session.id)
    else if(session)drafts.set(session.id,draft)
    if(session?.id!==result.session?.id&&session)draft=drafts.get(result.session?.id)||fresh()
+     restoreId=null
      ;({session,sessions,enabled,privacy}=result)
      canRename=result.canRename===true
      canPollProgress=result.canPollProgress===true
@@ -829,6 +872,18 @@ export function mountChat(root,ctx){
    }
   }
  }
+ function editReply(index,value){
+  const message=choices.parent(index),text=choices.edit(index,value)
+  if(message&&text!==undefined){
+   // 同一条消息可有多处可编辑正文；序号不依赖当前展示的历史长度。
+   let ordinal=0
+   for(let i=0;i<index;i++)if(choices.parent(i)===message)ordinal++
+   const key=JSON.stringify([message,ordinal])
+   draft.replyEdits??=new Map()
+   if(value===undefined)draft.replyEdits.delete(key);else draft.replyEdits.set(key,text)
+  }
+  return text
+ }
  root.oninput=({target})=>{
   if(target.name==='termField'){
    if(busy||question||session?.running)return
@@ -888,7 +943,7 @@ export function mountChat(root,ctx){
    return
   }
   if(target.name==='replyBody'){
-   if(!busy&&!question&&!session?.running)choices.edit(Number(target.dataset.i),target.value)
+   if(!busy&&!question&&!session?.running)editReply(Number(target.dataset.i),target.value)
    return
   }
   if(target.name==='chatTitle'){draft.pendingTitle=target.value;return}
@@ -1074,7 +1129,7 @@ export function mountChat(root,ctx){
   }
   if(chat==='restoreReply'){
    if(session?.running)return
-   const value=choices.edit(Number(i))
+   const value=editReply(Number(i))
    const field=target?.closest?.('.ch-body')?.querySelector('textarea')
    if(field&&value!==undefined)field.value=value
    return
@@ -1185,7 +1240,7 @@ export function mountChat(root,ctx){
    if(mode==='mini')mode=hasMessages()?'quick':'focus'
    if(enabled===null){
     const original=draft
-    return run('list').then(()=>{
+    return run('list',current()).then(()=>{
      if(draft===original&&!error&&!session?.running&&mode!=='mini')return act({chat:'send'})
     })
    }
@@ -1212,7 +1267,7 @@ export function mountChat(root,ctx){
   }
  }
  reset()
- return {add,has,reset,collapseChat,chatId:()=>mode!=='mini'?session?.id:undefined,
+ return {add,has,reset,canSwitchLibrary,switchLibrary,recoveryDrafts,collapseChat,chatId:()=>mode!=='mini'?session?.id:undefined,
   resumeChat(sessionId){paused=null;mode='focus';draw();return run('list',{sessionId})},
   privacyInfo:async()=>policy(await ctx.api({op:'chat',action:'privacy'}))}
 }

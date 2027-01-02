@@ -22,6 +22,12 @@ function context(config){
  const snapshot=snapshots({
   marker:'.swc-team7.json',format:'swc-team7-1',archive:'swc-e7-backup-1',names:['团队词库','备用词库'],
   open:site7e,openCopy:target=>inspectRecovered7e(config,target.base),
+  restoreCatalog(base,anchors,catalog,save){
+   const remap=({id,name})=>anchors.includes(id)?{id,name}:{id,name,root:join(base,'external',id)}
+   const stamp={format:1,siteId:anchors[0]}
+   save(join(base,'runtime','libraries.json'),{...stamp,entries:catalog.entries.map(remap),removed:catalog.removed.map(remap)})
+   save(join(base,'runtime','library-required.json'),stamp)
+  },
   testSite(candidate,copy){
    parentOf(config,dir)
    if(!copy)return check(candidate===config)
@@ -41,7 +47,7 @@ function context(config){
    check(existing||!lstatSync(path,{throwIfNoEntry:false}),'恢复目标已存在')
   }
  })
- const engine=backups({...snapshot,format:'e7-index-1',parentOf,open:site7e,expectedIds:()=>stamp().ids})
+ const engine=backups({...snapshot,format:'e7-index-1',catalogFormat:'e7-index-2',parentOf,open:site7e,expectedIds:()=>stamp().ids})
  return {parent,dir,snapshot,engine}
 }
 
@@ -58,7 +64,7 @@ export function list7e(config){
  return engine.list(config,dir)
 }
 export function recover7e(config,id,number){
- check(number===undefined||number===1||number===2,'只允许恢复第 1 或第 2 个库')
+ check(number===undefined||Number.isSafeInteger(number)&&number>0,'请指定恢复点内有效的库序号')
  const {parent,dir,engine,snapshot}=context(config)
  const points=engine.list(config,dir),point=points.find(p=>p.id===id)
  check(point,'找不到指定恢复点')
@@ -73,7 +79,9 @@ export function recover7e(config,id,number){
   const site=site7e(config),release=acquire(site)
   try{
    const target=join(parent,'library-'+randomUUID())
-   snapshot.restoreLibrary(source,site.libraries[number-1].id,target,identity(site.runtime).users())
+   // 1、2 永远是原内置库，3 起按恢复点当时的外部库顺序，不依赖现有目录。
+   const library=readJson(join(source,'site.json')).ids[number-1]
+   snapshot.restoreLibrary(source,library,target,identity(site.runtime).users())
    return {target,older,number}
   }finally{release()}
  }finally{
@@ -84,7 +92,7 @@ export function recover7e(config,id,number){
 if(import.meta.main){
  try{
   const [action,id,number,...extra]=process.argv.slice(2)
-  check(!extra.length&&(['list','backup'].includes(action)&&id===undefined||action==='copy'&&id&&number===undefined||action==='library'&&id&&['1','2'].includes(number)),'请选择 list、backup、copy 恢复点编号 或 library 恢复点编号 1/2')
+   check(!extra.length&&(['list','backup'].includes(action)&&id===undefined||action==='copy'&&id&&number===undefined||action==='library'&&id&&/^[1-9]\d*$/.test(number)),'请选择 list、backup、copy 恢复点编号 或 library 恢复点编号 库序号（1、2 内置，3 起为外部库）')
   const config=config7e()
   if(action==='list'){
    const points=list7e(config)
@@ -96,5 +104,5 @@ if(import.meta.main){
    if(result.older)console.warn('使用较早恢复点，不含后续修改。')
    console.log('独立副本已校验，未替换、未启动，需另行配置模型。请保护此目录：'+result.target)
   }
- }catch{console.error('维护操作未完成。请检查恢复点、账号和磁盘空间；离线备份及单库恢复须先停服。');process.exitCode=1}
+  }catch{console.error('维护操作未完成。请检查外部库是否离线、恢复点、账号和磁盘空间；离线备份及单库恢复须先停服。');process.exitCode=1}
 }

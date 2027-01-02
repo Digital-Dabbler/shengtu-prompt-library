@@ -107,6 +107,8 @@
 !/server/spaces/files79.mjs
 !/server/spaces/files79.py
 !/server/spaces/finish75.mjs
+!/server/spaces/folder7.mjs
+!/server/spaces/libraries.mjs
 !/server/spaces/handoff7d.mjs
 !/server/spaces/identity.mjs
 !/server/spaces/invite7e.mjs
@@ -152,6 +154,8 @@
 !/tests/e7-site.test.mjs
 !/tests/e7-supervisor.test.mjs
 !/tests/project.test.mjs
+!/tests/folder7.test.mjs
+!/tests/libraries.test.mjs
 !/tests/chat8a.test.mjs
 !/tests/copy8a.test.mjs
 !/tests/history8b.test.mjs

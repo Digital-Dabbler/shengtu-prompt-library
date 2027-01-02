@@ -40,7 +40,8 @@ export function connectDrafts(ctx,view){
   if((!panel&&(release||!runtime?.sendMessage))||!scope)return
   const send=panel?panelSend:msg=>runtime.sendMessage(extension,msg).catch(()=>null)
  let stopped=false,running=false,refocused=false,timer,delay=2500
- const valid=()=>!stopped&&ctx.epoch()===0&&document.hasFocus()
+ const epoch=ctx.epoch()
+ const valid=()=>!stopped&&ctx.epoch()===epoch&&document.hasFocus()
  const sync=receiver(scope,send,view.ingest,valid)
  async function poll(claim){
   if(!valid())return

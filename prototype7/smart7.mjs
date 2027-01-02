@@ -33,6 +33,9 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
  const edits=new Map(),watches=new Map()
  let history=[]
  let collector,host,joint=false,batchProgress=false
+ const libraries=new Map()
+ const scope=()=>ctx.libraryId&&JSON.stringify([ctx.accountId(),ctx.libraryId()])
+ let library
  let historyTop=0,homeTop=0,fromHistory=false
  let managing=false
  const chosen=new Set()
@@ -81,11 +84,24 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
   }}
  }
  function nextDraft(){draft=empty();focusNext=true;render('home')}
- async function reset(){
+ function canSwitchLibrary(){
+  if(root.inert)return '请等当前收录操作完成后再切换资源库。'
+  if(draft?.file||draft?.text.trim()||draft?.title.trim()||edits.size||screen==='batch')return '请先处理收录页的草稿或修改，再切换资源库。'
+  return collector?.canSwitchLibrary?.()||''
+ }
+ function switchLibrary(){
+  const pictures=collector?.submittedPictures?.()
+  if(pictures?.length)libraries.set(library,pictures)
+  return loadLibrary()
+ }
+ function reset(){libraries.clear();return loadLibrary()}
+ async function loadLibrary(){
+  library=scope()
   generation++;focusNext=false;root.inert=false;root.classList.remove('rv-over')
   for(const id of watches.keys())stop(id)
   batch?.reset()
-  collector?.dispose();collector=null
+  collector?.dispose();collector=host=null;joint=false
+  if(createCollect)root.replaceChildren()
    history=[]
   historyTop=homeTop=0;fromHistory=false;endManage()
    current=null;edits.clear();draft=empty();enabled=auto=imageAuto=batchProgress=false;error=''
@@ -98,7 +114,12 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
     imageAuto=(settings.imageAuto??settings.auto)!==false
     if(!createCollect&&screen==='home')render()
   }catch(e){if(active()&&!e.stale){error='暂时无法读取模型设置，仍可普通收录。';if(!createCollect)render()}}
-  if(createCollect&&active()){startCollector();render('home');if(error)toast(error)}
+  if(createCollect&&active()){
+   startCollector();render('home');if(error)toast(error)
+   const pictures=libraries.get(library)
+   libraries.delete(library)
+   if(pictures)await collector.restorePictures(pictures)
+  }
  }
  const titleField=(x,label)=>`<input name="title" aria-label="${label}" maxlength="120" placeholder="${label}" value="${esc(x.title)}">`
  const textField=(x,label)=>`<label class="rv-field">${label}<textarea name="text" rows="5">\n${esc(x.text)}</textarea></label>`
@@ -468,5 +489,9 @@ export function createSmart(root,ctx,createBatch,createCollect,createPics){
     }
    }
   }
-  return {reset,detail,ingest:item=>collector?.ingest(item)}
+  function recoveryDrafts(){
+   if(library!==scope())return []
+   return collector?.recoveryDrafts?.()??[]
+  }
+  return {reset,detail,canSwitchLibrary,switchLibrary,recoveryDrafts,ingest:item=>collector?.ingest(item)}
 }

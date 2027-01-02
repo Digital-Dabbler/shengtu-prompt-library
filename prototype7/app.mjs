@@ -388,6 +388,47 @@ function checkTerms(){
 const choice=(key,label,checked=false)=>`<button data-menu="${key}">${label}${checked?icon('check'):''}</button>`
 $('lib').onclick=()=>showMenu('切换资源库',libs.map((l,i)=>choice('lib'+i,l,lib===i)).join('')+(remote?'<p>切换将清空未保存的草稿和对话。已保存素材保留到服务重启。</p>':'<p>模拟切换将清空本次对话、草稿和反推记录。已收入的素材保留至刷新。</p>'))
 if(live)$('lib').onclick=()=>remote.user.admin?showMenu('切换资源库',libs.map((l,i)=>choice('lib'+i,esc(l),lib===i)).join('')+'<p>切换会清空未保存的草稿。</p>'):showMenu('当前资源库',`<p>${esc(libs[lib])}</p>仅管理员可切换资源库`)
+function updateLibraryLabel(){
+ if(ctx.libraryExpired)return
+ $('lib').innerHTML=icon('book')+`<span>${esc(libs[lib])}</span>`+icon('down')
+}
+if(ctx.independentLibraries)$('lib').onclick=()=>{
+ let catalog
+ function update({libraries,current}){
+  catalog=libraries;lib=libraries.findIndex(l=>l.id===current)
+  libs.splice(0,libs.length,...libraries.map(l=>l.name));updateLibraryLabel()
+ }
+ function restore(previous){
+  if(!page&&!current)positions[kind]=scroll.scrollTop
+  spaces.set(previous,{kind:sourceReturn?0:kind,positions,sorts,depth:[...depth],expanded,
+   category:category.value,query:$('q').value,source:$('source').value,stars:$('stars').ariaPressed==='true'})
+  const saved=spaces.get(ctx.libraryId())
+  sourceReturn=null;kind=saved?.kind??0;state={kind,rows:[]}
+  positions=saved?.positions??[0,0,0];sorts=saved?.sorts??['','',''];expanded=saved?.expanded??false
+  category.value=saved?.category??'';$('q').value=saved?.query??'';$('source').value=saved?.source??'';setStars(saved?.stars??false)
+  switchPage(0);render();depth.splice(0,3,...(saved?.depth??[pageSize,pageSize,pageSize]))
+  update({libraries:catalog,current:ctx.libraryId()});menu.close();$('toast').hidden=true
+ }
+ async function refresh(){
+  await ctx.refresh();scroll.scrollTop=positions[kind]
+ }
+ async function choose(id){
+  document.body.inert=true
+  try{
+   await auth.changeLibrary(id,{ctx,remote,dock,reverse,restore,refresh,disconnect:ctx.disconnectDrafts,connect,
+    editing:()=>detail.querySelector('textarea,input,select,[contenteditable=true]')})
+  }catch(e){
+   if(ctx.libraryId()!==id||e.stale)throw e
+   showMenu('已切库，未能完整加载',`<p>${esc(e.message)}</p><button id="retry7">重新读取素材</button>`)
+   $('retry7').onclick=()=>refresh().then(()=>menu.close()).catch(remote.report)
+  }finally{document.body.inert=false}
+ }
+ return auth.openLibraries(ctx,remote,update,choose)
+}
+if(ctx.independentLibraries){
+ ctx.onLibraryExpired=()=>auth.expiredLibrary(ctx,reverse,dock)
+ if(ctx.libraryExpired)ctx.onLibraryExpired()
+}
 function record(row,action,before){state.history.unshift({row,action,before})}
 function historyMenu(){
  const body=state.history.map(({row,action},i)=>choice('undo:'+i,`${action} · ${esc(row.title)}　撤销`)).join('')
@@ -437,7 +478,7 @@ menu.onclick=e=>{
      }).catch(remote.report)
     }
     if(key==='home')return $('account').click()
-    if(key==='logout')return auth.leaveLive(async()=>{await disconnectDrafts?.();await remote.logout()})
+    if(key==='logout')return auth.leaveLive(async()=>{await ctx.disconnectDrafts?.();await remote.logout()})
    const {unassigned,ownerId,ownerVersion,members=[]}=remote.access()
    if(remote.user.admin&&(unassigned||ownerId)){
     const verb=unassigned?'指定':'转交',title=verb+'本库负责人',suffix=unassigned?'':':'+ownerVersion
@@ -452,7 +493,7 @@ menu.onclick=e=>{
      return ctx.api(unassigned?{op:'assignOwner',member:id}:{op:'transferOwner',member:id,ownerVersion:version}).then(ctx.refresh).then(()=>{menu.close();toast('已'+title)}).catch(remote.report).finally(()=>menu.inert=false)
     }
    }
-   if(key.startsWith('lib')&&remote.user.admin){
+  if(key.startsWith('lib')&&remote.user.admin&&!ctx.independentLibraries){
     const next=Number(key.slice(3))
     if(next===lib)return menu.close()
     menu.inert=true
@@ -521,7 +562,7 @@ function init(){
 async function loadSpace(preferences){
  document.body.inert=true
  state={rows:[],kind:0};kind=0;sorts=['','',''];switchPage(0);clearFilters()
- $('lib').innerHTML=icon('book')+`<span>${esc(libs[lib])}</span>`+icon('down');$('account').textContent=live?Array.from(accounts[user])[0]:accounts[user]
+ updateLibraryLabel();$('account').textContent=live?Array.from(accounts[user])[0]:accounts[user]
  $('category').innerHTML='<option value="">所有分类</option>'+[...ctx.categories(),'未分类'].map(c=>`<option>${esc(c)}</option>`).join('')
  try{
   await Promise.all([remote.select(user,lib),preferences])
@@ -530,8 +571,13 @@ async function loadSpace(preferences){
   if(!err.stale){list.textContent=err.message;showMenu(live?'未能加载词库':'未能加载模拟库',`<p>${esc(err.message)}</p><button id="retry7">重新连接</button>`);$('retry7').onclick=()=>location.reload()}
  }finally{document.body.inert=false}
 }
- let disconnectDrafts
+ let connectDrafts
+ function connect(){
+  if(ctx.libraryExpired)return
+  const stop=connectDrafts(ctx,reverse)
+  ctx.disconnectDrafts=()=>{ctx.disconnectDrafts=null;return stop?.()}
+ }
  await init()
-  if(live)disconnectDrafts=(await import('./sync74.mjs')).connectDrafts(ctx,reverse)
+  if(live){connectDrafts=(await import('./sync74.mjs')).connectDrafts;connect()}
  if(live&&ctx.draftScope)auth.linkWeb(ctx,dock)
 if(live)document.body.dataset.ready=''

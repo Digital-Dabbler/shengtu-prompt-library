@@ -12,12 +12,12 @@ const groups={
  'server/pi-sdk':'native.mjs package-lock.json package.json providers713.mjs runtime.mjs skills72.mjs tools.mjs',
  'server/pi-sdk/skills':'art-prompt/SKILL.md game-art/SKILL.md game-art/references/readability.md image-analysis/SKILL.md library-standard/SKILL.md library-standard/references/examples.md library-standard/references/provenance.md office-documents/SKILL.md office-documents/references/workbook.md plan-summary/SKILL.md term-reuse/SKILL.md',
  'server':'reverse-prompt.mjs',
- 'server/spaces':'admin712.mjs batch72.mjs blob713.mjs book713.mjs book713.py changes74.mjs chat711.mjs chat78.mjs context79.mjs durable.mjs files79.mjs files79.py finish75.mjs handoff7d.mjs identity.mjs invite7e.mjs ledger.mjs live.mjs live711.mjs material78.mjs media.mjs network7d.mjs organize.mjs original711.mjs personal.mjs photo72.mjs plans.mjs review.mjs service.mjs site.mjs site711.mjs site7e.mjs smart-model.mjs smart-terms.mjs smart.mjs storage.mjs submissions.mjs term-draft.mjs upload713.mjs vault712.mjs'
+  'server/spaces':'admin712.mjs batch72.mjs blob713.mjs book713.mjs book713.py changes74.mjs chat711.mjs chat78.mjs context79.mjs durable.mjs files79.mjs files79.py finish75.mjs folder7.mjs handoff7d.mjs identity.mjs invite7e.mjs ledger.mjs libraries.mjs live.mjs live711.mjs material78.mjs media.mjs network7d.mjs organize.mjs original711.mjs personal.mjs photo72.mjs plans.mjs review.mjs service.mjs site.mjs site711.mjs site7e.mjs smart-model.mjs smart-terms.mjs smart.mjs storage.mjs submissions.mjs term-draft.mjs upload713.mjs vault712.mjs'
 }
 export const codeFiles=new Set(Object.entries(groups).flatMap(([dir,list])=>list.split(' ').map(name=>dir+'/'+name)))
 export const safeFiles=new Set([...codeFiles,'.gitignore','.gitattributes','.githooks/pre-commit','README.md','AGENTS.md','docs/维护说明.md',
  '启动词库服务.bat','重启词库服务.bat','设置开机自动启动.bat','取消开机自动启动.bat',
-  ...['e7-backup','e7-client','e7-invite','e7-invite-ui','e7-release','e7-site','e7-supervisor','project','chat8a','copy8a','history8b','receipt8b','ideas8c','markdown8c'].map(name=>'tests/'+name+'.test.mjs')])
+  ...['e7-backup','e7-client','e7-invite','e7-invite-ui','e7-release','e7-site','e7-supervisor','project','chat8a','copy8a','history8b','receipt8b','ideas8c','markdown8c','folder7','libraries'].map(name=>'tests/'+name+'.test.mjs')])
 export function checkContent(name,bytes){
  if(!safeFiles.has(name))throw Error('文件不在纯代码清单内')
  if(bytes.length>2*1024**2||bytes.includes(0))throw Error('拒绝二进制或超大文件：'+name)

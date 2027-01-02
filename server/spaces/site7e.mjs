@@ -8,6 +8,7 @@ import {checkLocation} from './storage.mjs'
 import {openDurable} from './durable.mjs'
 import {identity} from './identity.mjs'
 import {vault712} from './vault712.mjs'
+import {attachLibraries} from './libraries.mjs'
 
 const format='swc-team7-1',marker='.swc-team7.json',rootMarker='.swc-team7-root.json'
 const names=['团队词库','备用词库'],vault='vault712.dpapi'
@@ -126,7 +127,8 @@ function inspect(parent,base,recovered){
  })
  const find=id=>libraries.find(l=>l.id===id)
  const env={base,runtime,libraries,siteId:stamp.ids[0],defaultAdminOwner:true,get current(){return find(data.current)}}
- if(recovered)return env
+  attachLibraries(env,recovered)
+  if(recovered)return env
  return Object.assign(env,{
   sealAdmin(user){
    check(user?.admin&&identity(runtime).users().some(u=>u.admin&&u.id===user.id),'账号不是本站管理员')

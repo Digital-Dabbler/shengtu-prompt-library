@@ -7,6 +7,194 @@ import {createHash} from 'node:crypto'
 import {createContext,runInContext} from 'node:vm'
 import {pack} from '../scripts/pack-e7.mjs'
 import * as workspace from '../prototype7/workspace7.mjs'
+import {client7} from '../prototype7/client7.mjs'
+import * as live from '../prototype7/live7.mjs'
+import {escapeHTML} from '../prototype7/model.mjs'
+
+const libraries=[{id:'a',name:'<甲>',path:'D:/<测试>'},{id:'b',name:'乙'},{id:'c',name:'离线库',offline:true}]
+const session={current:'a',libraries,user:{id:'member'},independentLibraries:true,libraryAdmin:false}
+const reply=(data,status=200)=>({ok:status===200,status,json:async()=>structuredClone(data)})
+test('成员按编号切库，目录重排不改选择，迟到的旧库 412 不得注销新库',async()=>{
+ const calls=[],invalid=[],old=Promise.withResolvers()
+ const client=client7(async(path,{headers,body})=>{
+  if(path==='/session')return reply(session)
+  calls.push([path,headers['X-Library'],JSON.parse(body)])
+  if(path==='/libraries')return reply({...session,libraries:[...libraries].reverse()})
+  if(path==='/switch')return reply({ok:true,current:'b'})
+  if(path==='/api'&&headers['X-Library']==='a')return old.promise
+  return reply({})
+ },{key:'test',invalidate:x=>invalid.push(x)})
+ await client.start();const request=client.api({op:'list'})
+ await client.libraryAction({action:'list'})
+ await assert.rejects(client.libraryAction({action:'open'}),/管理员/)
+ await assert.rejects(client.switchLibrary('c'),/离线/)
+ await client.switchLibrary('b');old.resolve(reply({},412));await assert.rejects(request,{stale:true})
+ await client.api({op:'list'})
+ assert.deepEqual(calls,[['/api','a',{op:'list'}],['/libraries','a',{action:'list'}],['/switch','a',{library:'b'}],['/api','b',{op:'list'}]])
+ assert.deepEqual(invalid,[]);assert.equal(client.epoch(),1)
+})
+test('本机管理操作不切库，拒绝移除当前库，切换失败仍保留旧库',async()=>{
+ const data={...session,libraryAdmin:true,user:{id:'admin',admin:true}},calls=[]
+ const client=client7(async(path,{headers,body})=>{
+  if(path==='/session')return reply(data)
+  calls.push([headers['X-Library'],JSON.parse(body)])
+  return path==='/switch'?reply({error:'暂不可用'},409):reply({...data,cancelled:true})
+ },{key:'test'})
+ await client.start();await assert.rejects(client.libraryAction({action:'remove',id:'a'}),/当前/)
+ assert.ok((await client.libraryAction({action:'open'})).cancelled)
+ await assert.rejects(client.switchLibrary('b'),/暂不可用/);await client.api({op:'list'})
+ assert.deepEqual(calls,[['a',{action:'open'}],['a',{library:'b'}],['a',{op:'list'}]]);assert.equal(client.epoch(),0)
+})
+
+test('独立模式旧页过期不再发送写入；旧版仍由管理员切库并重载',async()=>{
+ for(const independentLibraries of [true,false]){
+  const statuses=[],paths=[],client=client7(async path=>{
+   paths.push(path)
+   if(path==='/session')return reply({...session,independentLibraries,user:{admin:true}})
+   return path==='/api'?reply({},412):reply({})
+  },{key:'test',invalidate:x=>statuses.push(x)})
+  await client.start()
+  if(independentLibraries){
+   await assert.rejects(client.api({op:'list'}),{stale:true});await assert.rejects(client.api({op:'save'}),/刷新/)
+   assert.deepEqual(statuses,[412]);assert.deepEqual(paths,['/session','/api'])
+  }else{await client.switchLibrary(1);assert.deepEqual(statuses,['switch'])}
+ }
+})
+test('切换后按稳定账号和库重建草稿范围、访问权与增量检查基线',async t=>{
+ const prev=globalThis.document,seen=[],calls=[]
+ globalThis.document={getElementById:()=>({})};t.after(()=>{if(prev)globalThis.document=prev;else delete globalThis.document})
+ t.mock.method(globalThis,'fetch',async(path,{headers,body})=>{
+  if(path==='/session')return reply({...session,changes74:true})
+  if(path==='/switch')return reply({ok:true,current:'b'})
+  const id=headers['X-Library'],{op}=JSON.parse(body);calls.push([id,op])
+  return reply(op==='changes'?{access:{id},public:0}:{items:[{id,kind:'term',scope:'mine'}]})
+ })
+ const ctx={live:{key:'test'},menu:{},toast:assert.fail,update:rows=>seen.push(rows[0].id),syncSharing:async()=>true}
+ const remote=await workspace.workspace7(ctx);await ctx.refresh()
+ assert.equal(ctx.accountId(),'member');assert.equal(ctx.libraryId(),'a')
+ await remote.switchLibrary('b');assert.equal(ctx.libraryId(),'b');assert.deepEqual(JSON.parse(ctx.draftScope),['member','b'])
+ assert.deepEqual(remote.access(),{});await ctx.refresh();await remote.checkChanges()
+ assert.deepEqual(seen,['a','b']);assert.deepEqual(remote.access(),{id:'b'});assert.deepEqual(calls.at(-1),['b','changes'])
+})
+test('切库回执的当前库不匹配时不向目标库提交，也不清空本地上下文',async()=>{
+ const client=client7(async path=>path==='/session'?reply(session):reply({ok:true,current:'a'}),{key:'test'})
+ const catalog=await client.start();await assert.rejects(client.switchLibrary('b'),/未能确认/)
+ assert.equal(catalog.current,'a');assert.equal(client.epoch(),0)
+})
+test('库菜单按名称过滤，标记当前和离线，仅本机管理员可见路径与操作',()=>{
+ const render=(admin,query='')=>live.libraryRows({...session,libraryAdmin:admin},query,escapeHTML)
+ assert.match(render(false),/aria-current="true"/);assert.match(render(false),/离线/)
+ assert.doesNotMatch(render(false),/D:|更多|移除登记/)
+ assert.match(render(true),/D:\/&lt;测试&gt;/);assert.match(render(true),/更多/)
+ assert.match(render(true,'甲'),/&lt;甲&gt;/);assert.doesNotMatch(render(true,'甲'),/乙|离线库/)
+ assert.match(render(true,'测试'),/&lt;甲&gt;/);assert.match(render(true,'d:'),/&lt;甲&gt;/)
+ assert.match(render(false,'测试'),/没有匹配/);assert.match(render(false,'d:'),/没有匹配/)
+})
+test('412 弹出只读草稿，关闭后可从库按钮再次复制隐藏收录与聊天文本，不请求服务',async t=>{
+ const prev=globalThis.document,lib={},copied=[],paths=[]
+ let dialog,input,select,copy,close
+ globalThis.document={getElementById:key=>key==='lib'?lib:{},body:{append(){}},createElement:()=>{
+  input={};select={};copy={};close={}
+  return dialog={showModal(){this.open=true},close(){this.open=false;this.onclose()},remove(){},
+   querySelector:q=>({textarea:input,select,'[data-copy]':copy,'[data-close]':close}[q])}
+ }}
+ t.after(()=>{if(prev)globalThis.document=prev;else delete globalThis.document})
+ t.mock.method(globalThis,'fetch',async path=>{paths.push(path);return path==='/session'?reply(session):reply({},412)})
+ const ctx={live:{key:'test',invalidate:assert.fail},menu:{},toast:assert.fail,esc:escapeHTML,copy:text=>copied.push(text)}
+ await workspace.workspace7(ctx);assert.equal(ctx.libraryName('a'),'<甲>');assert.equal(ctx.libraryName('removed'),'removed')
+ const reverse={recoveryDrafts:()=>[{title:'<收录>',text:'隐藏正文</textarea>'}]},dock={recoveryDrafts:()=>[{title:'聊天',text:'跨库草稿'}]}
+ ctx.onLibraryExpired=()=>live.expiredLibrary(ctx,reverse,dock)
+ await assert.rejects(ctx.api({op:'list'}),{stale:true});assert.equal(ctx.draftScope,null)
+ assert.ok(dialog.open);assert.match(dialog.innerHTML,/readonly/);assert.match(dialog.innerHTML,/附件/);assert.doesNotMatch(dialog.innerHTML,/<收录>|隐藏正文/)
+ assert.equal(input.value,'隐藏正文</textarea>');copy.onclick();close.onclick();assert.ok(!dialog.open)
+ assert.match(lib.textContent,/草稿/);lib.onclick();assert.ok(dialog.open);select.selectedIndex=1;select.onchange();copy.onclick()
+ assert.deepEqual(copied,['隐藏正文</textarea>','跨库草稿']);assert.deepEqual(paths,['/session','/api'])
+})
+
+test('切库前拦截编辑与草稿，失败保留原状态，成功后再恢复两侧并重连',async()=>{
+ const steps=[],ctx={libraryId:()=>id,draftScope:'a'},dock={canSwitchLibrary:()=>'',switchLibrary:async()=>steps.push('chat')}
+ let id='a',reason='收录中',editing=true,failed=true
+ const options={ctx,dock,reverse:{canSwitchLibrary:()=>reason,switchLibrary:async()=>steps.push('smart')},
+  editing:()=>editing,disconnect:async()=>steps.push('disconnect'),connect:()=>steps.push('connect'),
+  remote:{async switchLibrary(next){if(failed)throw Error('失败');id=next}},
+  restore:previous=>steps.push(previous+':'+id),refresh:async()=>steps.push('refresh')}
+ await assert.rejects(live.changeLibrary('b',options),/编辑/);editing=false
+ await assert.rejects(live.changeLibrary('b',options),/收录中/);assert.deepEqual(steps,[]);reason=''
+ await assert.rejects(live.changeLibrary('b',options),/失败/);assert.deepEqual(steps,['disconnect','connect'])
+ failed=false;steps.length=0;await live.changeLibrary('b',options)
+ assert.deepEqual(steps,['disconnect','a:b','chat','smart','refresh','connect'])
+ steps.length=0;options.remote.switchLibrary=async()=>{ctx.draftScope=null;throw Object.assign(Error('过期'),{stale:true})}
+ await assert.rejects(live.changeLibrary('a',options),{stale:true});assert.deepEqual(steps,['disconnect'])
+})
+
+test('每次打开读取目录，管理动作按稳定编号提交，取消选目录不切库，移除前显示路径',async()=>{
+ let box,html,input,form,confirmation
+ const calls=[],menu={open:true,contains:x=>box===x,querySelector:()=>box,addEventListener(){},removeEventListener(){}}
+ const ctx={menu,epoch:()=>0,esc:escapeHTML,toast:assert.fail,confirm:async(_,lines)=>{confirmation=lines;return true},showMenu(_,body){
+  html=body;input={select(){}};form={};box={querySelector:q=>q==='form'?form:input}
+ }}
+ const remote={async libraryAction(body){calls.push(body);return {...session,libraryAdmin:true,libraries:[{...libraries[0],builtin:true},{...libraries[1],path:'D:/乙'},libraries[2]],cancelled:body.action==='open',
+  preview:body.action==='preview'?{ticket:`test${calls.length}`,name:body.name,path:`D:/A&B/${body.name}`}:undefined}}}
+ const click=(lib,index)=>box.onclick({target:{closest:()=>({dataset:{lib,index}})}})
+ for(let i=0;i<2;i++)await live.openLibraries(ctx,remote,()=>{},assert.fail)
+ assert.match(html,/type="search".*lib-list.*创建资源库.*打开资源库/s)
+ await click('open');await click('more',0);assert.doesNotMatch(html,/移除登记|重新定位/)
+ await click('down');await click('more',1);await click('rename');input.value=' 新名 ';await form.onsubmit({preventDefault(){}})
+ await click('more',2);await click('relocate');await click('more',1);await click('reveal');await click('more',1);await click('remove')
+ assert.ok(confirmation.includes('D:/乙'));await click('create');input.value='新库';await form.onsubmit({preventDefault(){}})
+ assert.match(html,/<div data-lib-path>D:\/A&amp;B\/新库<\/div>/);assert.doesNotMatch(html,/test9|<input|<output/)
+ await click('reselect');await click('edit');assert.match(html,/value="新库"/);assert.doesNotMatch(html,/确认创建/)
+ input.value='另一个';await form.onsubmit({preventDefault(){}});assert.match(html,/另一个.*确认创建/s);await click('confirm')
+ const ids=calls.filter(c=>['open','relocate','preview'].includes(c.action)).map(c=>c.requestId)
+ for(const id of ids)assert.match(id,/^[a-f0-9]{32}$/)
+ assert.equal(new Set(ids).size,5)
+ assert.deepEqual(calls.map(({requestId,...body})=>{if(!['open','relocate','preview'].includes(body.action))assert.equal(requestId,undefined);return body}),
+  [{action:'list'},{action:'list'},{action:'open'},{action:'reorder',ids:['b','a','c']},{action:'rename',id:'b',name:'新名'},
+  {action:'relocate',id:'c'},{action:'reveal',id:'b'},{action:'remove',id:'b'},{action:'preview',name:'新库'},
+  {action:'preview',name:'新库'},{action:'preview',name:'另一个'},{action:'create',ticket:'test11'}])
+})
+
+test('系统选目录可取消、Esc 或超时退出，旧服务不支持预览时不创建，写入不带取消信号',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const menu=Object.assign(new EventTarget(),{open:true,contains:x=>box===x,querySelector:()=>box})
+ const errors=[],calls=[],data={...session,libraryAdmin:true}
+ let html,box,input,form,legacy=false,ack=Promise.withResolvers(),listFails=false
+ const client=client7(async(path,{body,signal})=>{
+  if(path==='/session')return reply(data)
+  const {action,requestId}=JSON.parse(body);calls.push({action,requestId,signal})
+  if(action==='cancel')return ack.promise
+  if(action==='list'&&listFails)throw Error('断线')
+  if(!legacy&&['preview','open','relocate'].includes(action))return new Promise(()=>{})
+  return reply(data)
+ },{key:'test'})
+ await client.start()
+ await live.openLibraries({menu,esc:escapeHTML,epoch:()=>0,toast:s=>errors.push(s),showMenu(_,body){
+  html=body;input={select(){}};form={};box={querySelector:q=>q==='form'?form:input}
+ }},client,()=>{},assert.fail)
+ const click=(lib,index)=>box.onclick({target:{closest:()=>({dataset:{lib,index}})}})
+ const open=click('open');assert.match(html,/系统.*取消/s);assert.equal(menu.inert,false)
+ const checkCancel=()=>{
+  const pick=calls.at(-2);assert.ok(pick.signal.aborted);assert.match(pick.requestId,/^[a-f0-9]{32}$/)
+  assert.deepEqual(calls.at(-1),{action:'cancel',requestId:pick.requestId,signal:undefined})
+ }
+ click('cancel');await new Promise(resolve=>setImmediate(resolve));checkCancel();assert.doesNotMatch(html,/搜索/)
+ ack.resolve(reply({...data,cancelled:true}));await open;assert.match(html,/搜索/)
+ ack=Promise.withResolvers()
+ click('more',1);const relocate=click('relocate')
+ assert.equal(menu.dispatchEvent(new Event('cancel',{cancelable:true})),false);await new Promise(resolve=>setImmediate(resolve))
+ checkCancel();data.libraries=[libraries[0],{...libraries[1],path:'D:/新位置'}]
+ t.mock.timers.tick(2000);await relocate;assert.equal(calls.at(-1).action,'list');assert.match(html,/新位置/);assert.match(errors.pop(),/核对/)
+ ack.resolve(reply({...data,cancelled:true}))
+ ack=Promise.withResolvers();listFails=true
+ const uncertain=click('open');click('cancel');ack.resolve(reply({error:'窗口已关闭'},409));await uncertain
+ assert.equal(calls.at(-1).action,'list');assert.match(html,/状态不明.*重新读取/s)
+ listFails=false;await click('list');click('more',1)
+ await click('reveal');assert.equal(calls.at(-1).action,'reveal');assert.equal(calls.at(-1).signal,undefined)
+ click('create');input.value='测试';const pending=form.onsubmit({preventDefault(){}})
+ t.mock.timers.tick(300000);await pending;checkCancel();assert.match(errors.pop(),/超时/);assert.match(html,/value="测试"/)
+ legacy=true;input.value='测试';await form.onsubmit({preventDefault(){}})
+ assert.match(errors.pop(),/预览/);assert.doesNotMatch(html,/确认创建/);assert.ok(!calls.some(c=>c.action==='create'))
+})
 
 function formFixture(t,kind,category,initial){
  const fields={title:{value:'柔光'},text:{value:'  soft light  '},browseCategory:{},visualRole:{value:'让照明过渡更柔和'},file:{},cancel:{},removeImage:{}}

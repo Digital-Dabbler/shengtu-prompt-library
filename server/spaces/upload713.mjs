@@ -77,5 +77,6 @@ export function createUploads(runtime){
   check(size===offset,'表格尚未上传完成，请重新发送。')
   return {name,path,size}
  }
- return {dispatch,take,remove:(account,library,id)=>discard(owned(account,library,id))}
+ const busy=library=>[...pending.values()].some(row=>row.library===library&&row.expires>Date.now())
+ return {dispatch,take,busy,remove:(account,library,id)=>discard(owned(account,library,id))}
 }

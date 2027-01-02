@@ -91,7 +91,7 @@ export function createPics(root,ctx,h){
  }
  function update(r,job,draw=true){
   r.id=job.id;r.state=job.state;r.error=job.error;r.title=job.title||r.title;r.misses=0
-  if(ready(r)){r.text=job.text;r.picked=true;r.open=rows.length===1}
+  if(ready(r)){r.original=r.text=job.text;r.picked??=true;r.open=rows.length===1}
   if(pending(r))watch(r)
   if(draw)render()
  }
@@ -313,5 +313,20 @@ export function createPics(root,ctx,h){
    for(const r of stale){r.poll=null;r.state='removed'}
    rows=rows.filter(r=>!ids.has(r.id));render()
   }
-  return {start,mount,dispose,busy,refresh:render,forget}
+ function canSwitchLibrary(){
+  if(saving||changing||asking||rows.some(r=>r.sending||r.stopping||r.state==='upload'))return '请等图片上传或当前操作完成后再切换资源库。'
+  if(rows.some(r=>!r.id))return '仍有图片未成功提交，请先重试或结束查看，再切换资源库。'
+  if(rows.some(r=>r.verify||ready(r)&&r.text!==r.original))return '反推结果有未确认的修改，请先核对并收录或结束查看，再切换资源库。'
+  return ''
+ }
+ // 只保留已提交任务的定位信息和预览，不保留原图、授权或旧进度。回来时只读核实。
+ function submitted(){return rows.map(({id,index,group,preview,picked})=>({id,index,group,preview,picked}))}
+ function restore(saved){
+  rows=saved.map(item=>({...item,key:String(serial++),state:'queued',waiting:true}))
+  render();return poll()
+ }
+ function recoveryDrafts(){
+  return rows.flatMap((r,i)=>ready(r)&&r.text!==r.original&&r.text?.trim()?[{title:`图片反推手改 ${i+1}`,text:r.text}]:[])
+ }
+ return {start,mount,dispose,busy,refresh:render,forget,canSwitchLibrary,submitted,restore,recoveryDrafts}
 }

@@ -2,7 +2,9 @@
 import {createServer} from 'node:http'
 import {network7d} from './network7d.mjs'
 import {once} from 'node:events'
-import {readFileSync} from 'node:fs'
+import {readFileSync,lstatSync} from 'node:fs'
+import {chooseFolder,revealFolder,verifyParent} from './folder7.mjs'
+import {watchVolume} from './finish75.mjs'
 import {join} from 'node:path'
 import {asset} from '../../prototype7/model.mjs'
 import {site,settings,acquire,readJson,check,put} from './site.mjs'
@@ -81,6 +83,27 @@ function operate(store,library,user,auth,body){
  }
  return result
 }
+function selections(env){
+ const file=join(env.runtime,'library-choices.json'),siteId=env.siteId
+ const data=lstatSync(file,{throwIfNoEntry:false})?readJson(file):{siteId,choices:{}}
+ check(data.siteId===siteId&&data.choices&&Object.getPrototypeOf(data.choices)===Object.prototype)
+ let choices=data.choices
+ function save(next){put(file,{siteId,choices:next});choices=next}
+ function select(account,id){if(choices[account]!==id)save({...choices,[account]:id})}
+ function forget(id){
+  if(Object.values(choices).includes(id))save(Object.fromEntries(Object.entries(choices).filter(([,v])=>v!==id)))
+ }
+ function current(account){
+  if(choices[account])return choices[account]
+  const original=env.current.id
+  return env.catalog.removed().some(r=>r.id===original)?env.libraries.find(l=>l.id!==original).id:original
+ }
+ return {select,forget,current}
+}
+export function localManager(req,bind){
+ return req.socket.remoteAddress===bind&&req.socket.localAddress===bind&&
+  !Object.keys(req.headers).some(k=>/^(forwarded$|x-forwarded-|x-real-ip$|via$)/i.test(k))
+}
 export async function startLive(config=settings(process.env)){
  return serveLibrary(config,site(config),createChat(config.chatModel),false)
 }
@@ -108,9 +131,25 @@ export async function serveLibrary(config,env,chat,native,admin){
   const handoff=releaseMode?null:createHandoff({native,lan,auth})
   if(lan)check(auth.users().some(u=>u.admin),'请先在本机注册管理员，再启用局域网')
   const uploads=native?createUploads(env.runtime):null
-  let smart=smartIntake(config.analyze)
-  for(const library of env.libraries)if(library!==env.current)openDurable(library.root)
-   let store=openDurable(env.current.root),active=0,parsing=0
+  const catalog=releaseMode&&env.catalog,choices=catalog&&selections(env),opened=new Map()
+  const pool={slots:0,waiting:new Set()}
+  let analyzer=config.analyze,active=0,parsing=0,picking=false,preview
+  const folders=config.port===0&&config.folders||{choose:chooseFolder,reveal:revealFolder,verify:verifyParent}
+  function workspace(id){
+   const library=catalog?catalog.check(id):env.libraries.find(l=>l.id===id)
+   library.ownerVersion??=crypto.randomUUID()
+   if(!opened.has(id)){
+    const store=openDurable(library.root)
+    if(catalog&&!library.builtin)watchVolume(store,()=>catalog.check(id))
+    opened.set(id,{store,library,smart:smartIntake(analyzer,pool)})
+   }
+   return opened.get(id)
+  }
+  for(const l of env.libraries){
+   if(catalog&&catalog.removed().some(row=>row.id===l.id))openDurable(l.root)
+   else workspace(l.id)
+  }
+  const intakeBusy=()=>[...opened.values()].some(x=>x.smart.busy())
   const server=createServer(async(req,res)=>{
    res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff')
    const parent=releaseMode?'chrome-extension://liaichnoocimilefilmcambpdhllcjhd':native&&(!lan||config.testPanel74===true)?'chrome-extension://apmnhonahaoeelojhkjbbgijkfaaegba':"'none'"
@@ -127,7 +166,7 @@ export async function serveLibrary(config,env,chat,native,admin){
     const get=req.method==='GET'
     if(get&&serve(path,res,releaseMode&&env.siteId,!registered&&!lan))return
     const transfer=path==='/handoff'||path==='/redeem'
-    if(!(get&&path==='/session'||req.method==='POST'&&(operation||transfer||['/login','/register','/logout','/switch'].includes(path))))return json(404,{error:'没有此入口'})
+    if(!(get&&path==='/session'||req.method==='POST'&&(operation||transfer||catalog&&path==='/libraries'||['/login','/register','/logout','/switch'].includes(path))))return json(404,{error:'没有此入口'})
     if(transfer&&!handoff)return json(403,{error:'仅本机新版服务支持免登录打开网页'})
     const body=get?{}:await payload(req,native)
     if(path==='/redeem'){
@@ -155,16 +194,84 @@ export async function serveLibrary(config,env,chat,native,admin){
     const checking=native&&path==='/api'&&body?.op==='changes'
     const user=auth.verify(token,!checking)
     if(!user)return json(401,{error:'请重新登录'})
-    if(path==='/logout'){auth.logout(token);return json(200,{ok:true})}
+    if(path==='/logout'){if(preview?.token===token)preview=null;auth.logout(token);return json(200,{ok:true})}
+    const selected=()=>catalog?choices.current(user.id):env.current.id
+    const libraryAdmin=!!(catalog&&user.admin&&user.id===adminId&&localManager(req,network.bind))
+    const list=()=>({independentLibraries:true,libraryAdmin,current:selected(),libraries:catalog.rows().map(({id,name,root,offline,builtin})=>({id,name,offline,builtin,...libraryAdmin&&{path:root}}))})
+    const stale=()=>json(412,{error:'资源库已切换或不可用，请保留草稿后刷新'})
+    if(catalog&&!get&&req.headers['x-library']!==selected())return stale()
+    if(path==='/libraries'){
+     const {action,id}=body
+     if(action==='list')return json(200,list())
+     if(!libraryAdmin)return json(403,{error:'请由管理员在服务所在电脑上管理资源库'})
+     const fields={preview:['name','requestId'],create:['ticket'],open:['requestId'],rename:['id','name'],relocate:['id','requestId'],remove:['id'],reorder:['ids'],reveal:['id'],cancel:['requestId']}
+     check(typeof action==='string'&&Object.hasOwn(fields,action)&&Object.keys(body).every(k=>k==='action'||fields[action].includes(k)),'不支持的资源库操作，请刷新页面后重试')
+     const {requestId}=body
+     if(requestId!==undefined)check(typeof requestId==='string'&&/^[a-f0-9]{32}$/.test(requestId),'目录请求编号无效')
+     if(action==='cancel'){
+      check(requestId&&picking?.token===token&&picking.requestId===requestId,'该目录窗口已关闭')
+      const pending=picking
+      pending.controller.abort();await pending.done.promise
+      return json(200,{...list(),cancelled:true})
+     }
+     check(!picking,'已有目录窗口，请先完成操作')
+     let root,name=body.name
+     if(['preview','create','open','relocate','reveal'].includes(action)){
+      const controller=new AbortController(),abort=()=>controller.abort()
+      if(res.destroyed)return
+      res.once('close',abort)
+      const done=Promise.withResolvers()
+      picking={controller,token,requestId,done}
+      try{
+       if(action==='create'){
+        check(preview&&preview.token===token&&preview.current===selected()&&preview.ticket===body.ticket&&preview.expires>Date.now(),'创建预览已失效，请重新选择父目录')
+        ;({root,name}=preview);preview=null
+        await folders.verify?.(root)
+       }else if(action==='reveal')await folders.reveal(catalog.check(id).root)
+       else{
+        if(action==='preview')preview=null
+        root=await folders.choose(action==='preview'?'create':action,controller.signal)
+       }
+      }finally{picking=false;done.resolve();res.off('close',abort)}
+      if(res.destroyed)return
+      if(controller.signal.aborted)return json(200,{cancelled:true})
+      const again=auth.verify(token,false)
+      if(!again?.admin||again.id!==adminId||res.destroyed||server.draining)return json(401,{error:'请重新登录'})
+      if(req.headers['x-library']!==selected())return stale()
+      if(action==='reveal'||!root)return json(200,{...list(),cancelled:action!=='reveal'})
+      if(action==='preview'){
+       const path=catalog.preview(name,root,user.id),ticket=crypto.randomUUID()
+       preview={ticket,root,name,token,current:selected(),expires:Date.now()+300000}
+       return json(200,{...list(),preview:{ticket,name,path}})
+      }
+     }
+     const invalidate=action==='remove'||action==='relocate',old=opened.get(id)
+     if(action==='remove')check(id!==selected(),'请先切换到其他资源库')
+     if(invalidate&&old)check(!old.smart.busy()&&!chat.busy(old.store)&&!uploads?.busy(id),'该库有任务或暂存上传，请完成后或等暂存过期再试')
+     catalog.manage({action,id,ids:body.ids,name,root},user.id)
+     if(invalidate){old?.smart.close();opened.delete(id)}
+     if(action==='remove')choices.forget(id)
+     return json(200,list())
+    }
+    if(path==='/switch'&&catalog){
+     workspace(body.library);choices.select(user.id,body.library)
+     if(user.admin)preview=null
+     return json(200,{ok:true,current:selected()})
+    }
     if(path==='/switch'){
      if(!user.admin)return json(403,{error:'仅管理员可以切库'})
-       check(!active&&!smart.busy()&&!chat.busy(),'有操作正在进行，请稍后再切换')
+       check(!active&&!intakeBusy()&&!chat.busy(),'有操作正在进行，请稍后再切换')
      const target=env.libraries.find(x=>x.id===body.library);check(target,'没有此测试库')
-     const next=openDurable(target.root)
-     env.select(target.id);store=next;handoff?.clear();return json(200,{ok:true})
+     workspace(target.id)
+     env.select(target.id);handoff?.clear();return json(200,{ok:true})
     }
-    const current=env.current.id,run=input=>operate(store,env.current,user,auth,input)
-    if(get)return json(200,{user,current,...native&&{changes74:true},...releaseMode&&user.admin&&{memberAdmin:true},...admin&&!lan&&user.admin&&{modelAdmin:true},libraries:env.libraries.map(({id,name})=>({id,name})),categoryNames,access:run({op:'access'})})
+    const info=get&&catalog?list():null
+    if(info&&!info.libraries.some(l=>l.id===info.current&&!l.offline)){
+     const fallback=info.libraries.find(l=>l.builtin&&!l.offline)
+     check(fallback,'没有可用的内置资源库');choices.select(user.id,fallback.id);info.current=fallback.id
+    }
+    const current=selected(),{store,library,smart}=workspace(current),run=input=>operate(store,library,user,auth,input)
+    if(get)return json(200,{user,current,...native&&{changes74:true},...releaseMode&&user.admin&&{memberAdmin:true},...admin&&!lan&&user.admin&&{modelAdmin:true},...info??{libraries:env.libraries.map(({id,name})=>({id,name}))},categoryNames,access:run({op:'access'})})
     if(req.headers['x-library']!==current)return json(412,{error:'资源库已切换，请重新加载'})
     if(checking)return json(200,changes74(store,user.id,run({op:'access'})))
     if(path==='/handoff'){
@@ -183,10 +290,11 @@ export async function serveLibrary(config,env,chat,native,admin){
      }
      if(body.op==='modelAdmin'){
       if(lan||!admin||!user.admin)return json(403,{error:'仅本机模式管理员可管理模型'})
-      if(body.action!=='get')check(!smart.busy()&&!chat.busy(),'正在处理任务，请结束后再调整或测试模型')
+      if(body.action!=='get')check(!intakeBusy()&&!chat.busy(),'正在处理任务，请结束后再调整或测试模型')
       return json(200,await admin.dispatch(body,settings=>{
        chat.close();chat=admin.makeChat(settings)
-       smart.setAnalyzer(settings.models.length||settings.imageModel||settings.textModel?settings.analyze:null)
+       analyzer=settings.models.length||settings.imageModel||settings.textModel?settings.analyze:null
+       for(const x of opened.values())x.smart.setAnalyzer(analyzer)
       }))
      }
      if(body.op==='parseFile'){
@@ -200,10 +308,10 @@ export async function serveLibrary(config,env,chat,native,admin){
      }
      if(body.op==='uploadBook'&&native)return json(200,uploads.dispatch(user.id,current,body))
      if(body.op==='chat'){
-      const library=env.current, origin=store
+      const origin=store
       const internal=connect(origin,user.id,null,'person',undefined,{integrated:true,smart:true})
       const tools=materials(input=>{
-       check(store===origin&&env.current.id===library.id,'资源库已切换，请重新加载')
+       check(workspace(current).store===origin&&(catalog||env.current.id===current),'资源库已切换，请重新加载')
        return input.op==='smartSave'?internal(input):operate(origin,library,user,auth,input)
       })
       return json(200,chat.dispatch(origin,user.id,tools,body,{uploads,library:current}))
@@ -220,8 +328,8 @@ export async function serveLibrary(config,env,chat,native,admin){
    }catch(e){json(409,{error:e.code||e instanceof SyntaxError||e instanceof TypeError?'数据异常，请核对后重试':e.message})}
    finally{if(operation)active--}
   })
-  server.busy=()=>!!(active||parsing||chat.busy()||smart.busy())
-  server.listen(config.port,network.bind);await once(server,'listening');server.once('close',()=>{chat.close();smart.close();release()});return server
+  server.busy=()=>!!(active||parsing||picking||chat.busy()||intakeBusy())
+  server.listen(config.port,network.bind);await once(server,'listening');server.once('close',()=>{chat.close();for(const x of opened.values())x.smart.close();release()});return server
  }catch(e){release();throw e}
 }
 if(import.meta.main){
