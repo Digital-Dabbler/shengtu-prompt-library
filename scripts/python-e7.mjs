@@ -11,9 +11,12 @@ const unused=['tcl','include','libs','Scripts','Doc','Tools','Lib\\test','Lib\\i
 const check=(ok,message)=>{if(!ok)throw Error(message)}
 const file=path=>existsSync(path)&&statSync(path).isFile()
 
-// 显式指定的优先；其次已装好全部目录的本机 Python。这里只决定复制来源，不影响运行时。
+// 显式指定的优先；其次已装好全部库的本机 Python。这里只决定复制来源，不影响运行时。
+// SWC_DOC_PYTHON 在运行期指向解释器，打包期也接受同一个值（自动取所在目录）。
+const asDir=value=>value&&file(value)?dirname(value):value
 function candidates(explicit){
- const list=[explicit,process.env.SWC_DOC_PYTHON],runtime=join('dsh-runtimes','dsh-primary-runtime','dependencies','python')
+ const runtime=join('dsh-runtimes','dsh-primary-runtime','dependencies','python')
+ const list=[asDir(explicit),asDir(process.env.SWC_DOC_PYTHON)]
  if(process.env.LOCALAPPDATA)list.push(join(process.env.LOCALAPPDATA,'DeepSeek Harness',runtime))
  list.push(join(homedir(),'.dsh',runtime),'C:\\Python312','C:\\Python311','C:\\Python310')
  return [...new Set(list.filter(Boolean))]

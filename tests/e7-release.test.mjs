@@ -315,6 +315,10 @@ test('打包只保留项目需要的 Python 库，副本自检通过才算完成
  await assert.rejects(preparePython(join(root,'other'),{source:join(root,'none'),run,log:()=>{}}),/Python/)
  await assert.rejects(preparePython(join(root,'bad'),{source,run:()=>{throw Error('boom')},log:()=>{}}),/无法导入/)
  assert.ok(!existsSync(join(root,'bad')))
+ // SWC_DOC_PYTHON 在运行期指解释器，打包时也要能用同一个值。
+ const {pythonSource}=await import('../scripts/python-e7.mjs')
+ const bin=join(root,'bin');mkdirSync(bin,{recursive:true});writeFileSync(join(bin,'python.exe'),'')
+ assert.equal(pythonSource({explicit:join(bin,'python.exe'),run:()=>Buffer.from('')}),bin)
 })
 
 test('发布时只把本机或私网地址写进插件',async()=>{
