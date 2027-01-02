@@ -1,6 +1,6 @@
 // 团队站点只在明确初始化时创建。旧库、临时演练和恢复副本均不能作为启动目录。
 import {randomUUID} from 'node:crypto'
-import {lstatSync,mkdirSync,readFileSync,readdirSync,rmSync,writeFileSync} from 'node:fs'
+import {lstatSync,mkdirSync,readFileSync,readdirSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename,dirname,isAbsolute,join,resolve} from 'node:path'
 import {check,put,readJson} from './site.mjs'
@@ -58,32 +58,6 @@ export function backupRoot7e(config){
 }
 export {backupRoot7e as validate7e}
 
-// 旧站点曾预建第二个内置库。升级时只收掉那个空库；里面已有资料就报错保留现场，绝不静默丢弃。
-export function migrate7e(config){
- const parent=location(config),root=join(parent,rootMarker),stamp=stampOf(root)
- if(stamp.ids.length===defaultNames.length)return false
- check(stamp.ids.length===defaultNames.length+1,'站点结构与当前版本不符，请人工核对 '+parent)
- const drop=stamp.ids.at(-1),dropRoot=join(config.base,'libraries',drop),catalog=join(config.base,'catalog.json')
- check(stat(dropRoot)?.isDirectory(),'旧内置库目录缺失，请人工核对 '+parent)
- const manifest=join(dropRoot,'.spaces.json')
- const {files,books={}}=stat(manifest)?readJson(manifest):{files:{}}
- check(!Object.keys(files).length&&!Object.keys(books).length,'旧内置库还有资料，不能自动删除，请先人工处理')
- const ids=stamp.ids.slice(0,defaultNames.length),data=readJson(catalog)
- const registry=join(config.base,'runtime','libraries.json')
- if(stat(registry)){
-  // 外部库登记清单也可能记着这个内置库，一并收掉，否则启动会判定路径无效。
-  const saved=readJson(registry)
-  put(registry,{...saved,
-   entries:(saved.entries??[]).filter(({id})=>id!==drop),
-   removed:(saved.removed??[]).filter(({id})=>id!==drop)})
- }
- rmSync(dropRoot,{recursive:true})
- put(root,{...readJson(root),ids})
- put(join(config.base,marker),{...readJson(join(config.base,marker)),ids})
- put(catalog,{...data,entries:data.entries.slice(0,defaultNames.length),current:data.current===drop?ids[0]:data.current})
- return true
-}
-
 function priorVault(parent,validateSettings){
  // 只复制同一 Windows 用户的加密文件；不读全局 Pi、登录令牌或任何已有库。
  const source=join(simulation(parent)?parent:dirname(parent),'swc-pi711')
@@ -132,7 +106,7 @@ export function init7e(config,{inheritVault=false,validateSettings,names=default
 function inspect(parent,base,recovered){
  checkLocation(base,{parent:true})
  const info=rootInfo(parent),stamp=stampOf(join(base,marker))
- check(stamp.defaultAdminOwner===true&&stamp.ids.every((id,i)=>id===info.ids[i]),'原库与团队站点编号不匹配')
+ check(stamp.defaultAdminOwner===true&&stamp.ids.length===info.ids.length&&stamp.ids.every((id,i)=>id===info.ids[i]),'原库与团队站点编号不匹配')
  const catalog=join(base,'catalog.json'),data=readJson(catalog),runtime=join(base,'runtime'),libs=join(base,'libraries')
  check(data.format===format&&Array.isArray(data.entries)&&data.entries.length===stamp.ids.length&&stamp.ids.includes(data.current))
  check(stat(runtime)?.isDirectory()&&stat(libs)?.isDirectory()&&readdirSync(libs).length===stamp.ids.length)

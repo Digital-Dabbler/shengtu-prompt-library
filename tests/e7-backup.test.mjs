@@ -51,6 +51,21 @@ async function fixture(t){
  return {parent,config,site,auth,password,a,b,save,dir:join(parent,'backups')}
 }
 
+test('未标注内置编号的历史双库快照按原格式校验，兼容外部登记',async t=>{
+ const {createHash}=await import('node:crypto'),hash=s=>createHash('sha256').update(s).digest('hex')
+ const {site,config,parent,a}=await fixture(t)
+ const snap=snapshots({names:['团队词库','备用词库'],archive:'swc-e7-backup-1',open:site7e,testSite:()=>{},point:()=>{},restoreCatalog:()=>{}})
+ for(const external of [false,true]){
+  if(external)site.catalog.manage({action:'create',name:'其他库',root:root(t)},a.user.id)
+  const dir=join(parent,randomUUID());snap.captureSite(config,dir)
+  const file=join(dir,'site.json'),{anchors,checksum,...index}=JSON.parse(readFileSync(file))
+  const manifests=index.ids.map(id=>hash(readFileSync(join(dir,'libraries',id,'manifest.json'))))
+  const data=JSON.parse(readFileSync(join(dir,'runtime','spaces-identity.json')))
+  put(file,{...index,checksum:hash(JSON.stringify([index,manifests,data]))})
+  assert.deepEqual(snap.verifySite(dir).ids,index.ids)
+  put(file,{...index,checksum});assert.throws(()=>snap.verifySite(dir))
+ }
+})
 test('多库恢复点保留别名、排序与隐藏状态，兼容既有双库点和独立单库编号',async t=>{
  const {site,config,a,b,dir,parent}=await fixture(t),[first,second]=site.libraries
  const old=backup7e(config)

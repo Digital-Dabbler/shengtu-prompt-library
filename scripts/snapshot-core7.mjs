@@ -50,7 +50,7 @@ function inventory(env){
   entries.every(({id,name},i)=>id===libraries[i].id&&name===libraries[i].name);
  return {libraries,catalog:unchanged?undefined:{entries,removed}};
 }
-export function snapshots({marker,format,archive,names,testSite,point,open,openCopy=open,checkIndex=()=>{},restoreCatalog}){
+export function snapshots({marker,format,archive,names,anchorCount=names?.length,testSite,point,open,openCopy=open,checkIndex=()=>{},restoreCatalog}){
 function summary(dir,ids,current,defaultAdminOwner,data,catalog,anchors){
  const manifests=ids.map(id=>hash(read(join(dir,'libraries',id,'manifest.json'))));
  // 备份里记下哪些是站点内置库；旧备份没有这项时回退到内置库名单长度。
@@ -61,10 +61,10 @@ function inspect(dir){
  point(dir,true);
  exact(dir,['site.json','runtime','libraries']);
  const {ids,current,defaultAdminOwner,catalog,anchors:declared}=readJson(join(dir,'site.json'));
- check(Array.isArray(ids)&&ids.length>=names.length&&ids.every(id=>typeof id==='string'&&uuid.test(id))&&
+ check(Array.isArray(ids)&&ids.length>=anchorCount&&ids.every(id=>typeof id==='string'&&uuid.test(id))&&
   new Set(ids).size===ids.length&&typeof defaultAdminOwner==='boolean','站点索引异常');
  check(declared===undefined||Array.isArray(declared)&&declared.every(id=>ids.includes(id)),'站点索引异常');
- const anchorIds=declared??ids.slice(0,names.length),anchors=ids.filter(id=>anchorIds.includes(id)),external=ids.filter(id=>!anchorIds.includes(id));
+ const anchorIds=declared??ids.slice(0,anchorCount),anchors=ids.filter(id=>anchorIds.includes(id)),external=ids.filter(id=>!anchorIds.includes(id));
   check(anchors.includes(current),'默认库必须是站点内置库');
  if(catalog===undefined)check(!external.length,'恢复点缺少登记目录');
  else{
@@ -91,7 +91,8 @@ function inspect(dir){
    else check(readJson(join(snapshot,'library','.spaces.json')).siteId===anchors[0],'外部库不属于本站');
    return {name,id};
   });
- check(read(join(dir,'site.json'))===JSON.stringify(summary(dir,ids,current,defaultAdminOwner,data,catalog,anchorIds)),'站点清单或内容已损坏');
+ // 未声明 anchors 的旧快照仍按原始字段和顺序校验，不能补字段后再比较。
+ check(read(join(dir,'site.json'))===JSON.stringify(summary(dir,ids,current,defaultAdminOwner,data,catalog,declared)),'站点清单或内容已损坏');
  return {ids,anchors,external,current,defaultAdminOwner,entries:entries.filter(({id})=>anchors.includes(id)),users,data,catalog};
 }
 function verifySite(dir){

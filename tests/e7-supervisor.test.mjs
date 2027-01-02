@@ -119,12 +119,27 @@ test('Node 版本与验证版本不符时给出提示，不阻断启动',()=>{
  }
 })
 
+for(const populated of [false,true])test(`旧双库启动原样保留${populated?'有资料':'空'}备用库和外部登记`,async t=>{
+ const {config,env}=machine(t),site=init7e(config,{names:['团队词库','备用词库']})
+ const {identity}=await import('../server/spaces/identity.mjs'),{openDurable}=await import('../server/spaces/durable.mjs')
+ const {user}=await identity(site.runtime).register('演练管理员',randomUUID());site.sealAdmin(user)
+ const spare=site.libraries[1];site.select(spare.id)
+ if(populated)openDurable(spare.root).commit({[`members/${user.id}/data/smart.json`]:{auto:false,jobs:[]}})
+ const other=site.catalog.manage({action:'create',name:'独立库',root:env},user.id)
+ const files=[join(spare.root,'.spaces.json'),join(config.base,'catalog.json'),join(site.runtime,'libraries.json')],before=files.map(f=>readFileSync(f))
+ for(let i=0;i<2;i++){
+  await prepare7e(config,{deps:false,log:()=>{}})
+  const loaded=site7e(config);assert.equal(loaded.current.id,spare.id)
+  assert.deepEqual(loaded.catalog.rows().map(l=>l.id),[site.siteId,spare.id,other.id]);assert.deepEqual(files.map(f=>readFileSync(f)),before)
+ }
+})
 test('首次启动自动建立本机站点，之后只校验不重建',async t=>{
  const {config,home}=machine(t)
  assert.ok(!existsSync(home))
  assert.equal(await prepare7e(config,{deps:false,log:()=>{}}),true)
  assert.ok(existsSync(join(home,'.swc-team7-root.json')))
  assert.ok(existsSync(join(config.base,'.swc-team7.json')))
+ assert.deepEqual(site7e(config).libraries.map(l=>l.name),['团队词库'])
  const before=readFileSync(join(config.base,'catalog.json'),'utf8')
  assert.equal(await prepare7e(config,{deps:false,log:()=>{}}),true)
  assert.equal(readFileSync(join(config.base,'catalog.json'),'utf8'),before)

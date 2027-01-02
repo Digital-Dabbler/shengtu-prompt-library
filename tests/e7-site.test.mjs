@@ -4,9 +4,9 @@ import {randomUUID,randomBytes} from 'node:crypto'
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,renameSync,readdirSync,rmSync,existsSync,symlinkSync,linkSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {config7e,init7e,migrate7e,site7e,backupRoot7e,inspectRecovered7e} from '../server/spaces/site7e.mjs'
+import {config7e,init7e,site7e,backupRoot7e,inspectRecovered7e} from '../server/spaces/site7e.mjs'
 
-test('升级只收空的内置备用词库，有资料时保留现场并拒绝自动删除',async t=>{
+test('旧双库登记保持不变，站点编号仅前缀相同不能当作同一站点',t=>{
  const root=mkdtempSync(join(tmpdir(),'swc-e7-')),config=config7e(root)
  t.after(()=>rmSync(root,{recursive:true,force:true,maxRetries:3}))
  const env=init7e(config,{names:['团队词库','备用词库']})
@@ -14,17 +14,12 @@ test('升级只收空的内置备用词库，有资料时保留现场并拒绝�
  const registry=join(config.base,'runtime','libraries.json')
  put(registry,{format:1,siteId:env.siteId,entries:env.libraries.map(({id,name})=>({id,name})),removed:[]})
  put(join(config.base,'runtime','library-required.json'),{format:1,siteId:env.siteId})
- assert.equal(migrate7e(config),true)
- assert.deepEqual(site7e(config).libraries.map(l=>l.name),['团队词库'])
- assert.equal(readdirSync(join(config.base,'libraries')).length,1)
- assert.deepEqual(readJson(registry).entries.map(e=>e.name),['团队词库'])
- assert.equal(migrate7e(config),false)
- const other=mkdtempSync(join(tmpdir(),'swc-e7-')),otherConfig=config7e(other)
- t.after(()=>rmSync(other,{recursive:true,force:true,maxRetries:3}))
- const older=init7e(otherConfig,{names:['团队词库','备用词库']}),file=join(older.libraries[1].root,'.spaces.json')
- put(file,{...readJson(file),files:{样本:'hash'}})
- assert.throws(()=>migrate7e(otherConfig),/资料/)
- assert.equal(readdirSync(join(otherConfig.base,'libraries')).length,2)
+ assert.deepEqual(site7e(config).catalog.rows().map(l=>l.name),['团队词库','备用词库'])
+ const file=join(root,'.swc-team7-root.json'),stamp=readJson(file)
+ put(file,{...stamp,ids:[...stamp.ids,randomUUID()]})
+ assert.throws(()=>site7e(config),/编号不匹配/)
+ assert.equal(readdirSync(join(config.base,'libraries')).length,2)
+ assert.deepEqual(readJson(registry).entries.map(e=>e.name),['团队词库','备用词库'])
 })
 import {put,readJson} from '../server/spaces/site.mjs'
 import {site711} from '../server/spaces/site711.mjs'

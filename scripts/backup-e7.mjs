@@ -20,7 +20,7 @@ function context(config){
  }
  const stamp=()=>readJson(join(parentOf(config,dir),'.swc-team7-root.json'))
  const snapshot=snapshots({
-  marker:'.swc-team7.json',format:'swc-team7-1',archive:'swc-e7-backup-1',names:['团队词库'],
+  marker:'.swc-team7.json',format:'swc-team7-1',archive:'swc-e7-backup-1',anchorCount:stamp().ids.length,
   open:site7e,openCopy:target=>inspectRecovered7e(config,target.base),
   restoreCatalog(base,anchors,catalog,save){
    const remap=({id,name})=>anchors.includes(id)?{id,name}:{id,name,root:join(base,'external',id)}
@@ -79,7 +79,7 @@ export function recover7e(config,id,number){
   const site=site7e(config),release=acquire(site)
   try{
    const target=join(parent,'library-'+randomUUID())
-   // 1、2 永远是原内置库，3 起按恢复点当时的外部库顺序，不依赖现有目录。
+   // 内置库在前，随后按恢复点当时的外部库顺序，不依赖现有目录。
    const library=readJson(join(source,'site.json')).ids[number-1]
    snapshot.restoreLibrary(source,library,target,identity(site.runtime).users())
    return {target,older,number}
@@ -92,7 +92,7 @@ export function recover7e(config,id,number){
 if(import.meta.main){
  try{
   const [action,id,number,...extra]=process.argv.slice(2)
-   check(!extra.length&&(['list','backup'].includes(action)&&id===undefined||action==='copy'&&id&&number===undefined||action==='library'&&id&&/^[1-9]\d*$/.test(number)),'请选择 list、backup、copy 恢复点编号 或 library 恢复点编号 库序号（1、2 内置，3 起为外部库）')
+   check(!extra.length&&(['list','backup'].includes(action)&&id===undefined||action==='copy'&&id&&number===undefined||action==='library'&&id&&/^[1-9]\d*$/.test(number)),'请选择 list、backup、copy 恢复点编号 或 library 恢复点编号 库序号（按恢复点顺序，内置库在前，外部库随后）')
   const config=config7e()
   if(action==='list'){
    const points=list7e(config)
