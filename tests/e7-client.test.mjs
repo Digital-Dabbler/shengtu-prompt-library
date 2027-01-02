@@ -421,3 +421,30 @@ test('握手不兼容或连接更换失败时不得沿用旧窗口的收集目�
  await p.submit(other);assert.equal(p.el.frame,frame);assert.equal(p.el.cancel.hidden,false)
  p.el.cancel.onclick();assert.equal(p.el.host.hidden,false)
 })
+
+test('打包可写入默认服务器地址，未指定时保持手填',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'swc-e7-client-'))
+ t.after(()=>rm(dir,{recursive:true,force:true}))
+ await pack(dir,{address:'10\x2e0.0.9'})
+ assert.match(await readFile(join(dir,'address.js'),'utf8'),/defaultServer='http:\/\/10\.0\.0\.9:47823\/'/)
+ const plain=await mkdtemp(join(tmpdir(),'swc-e7-client-'))
+ t.after(()=>rm(plain,{recursive:true,force:true}))
+ await pack(plain)
+ assert.doesNotMatch(await readFile(join(plain,'address.js'),'utf8'),/defaultServer/)
+})
+
+test('带默认地址的包打开侧栏即自动连接，连不上仍可手填',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'swc-e7-client-'))
+ t.after(()=>rm(dir,{recursive:true,force:true}))
+ await pack(dir,{address:'10\x2e0.0.9'})
+ const files={}
+ for(const name of await readdir(dir))files[name]=await readFile(join(dir,name),'utf8')
+ const w=worker(files),p=await panel(files,w)
+ assert.equal(p.el.frame.src,'http://10\x2e0.0.9:47823/')
+ assert.equal(p.el.address.value,'10\x2e0.0.9:47823')
+ assert.ok(p.messages.some(message=>message.type==='e7:change'&&message.address==='http://10\x2e0.0.9:47823/'))
+ await p.expire()
+ assert.match(p.el.status.textContent,/无法连接/)
+ assert.equal(p.el.submit.disabled,false)
+ await p.submit('10\x2e0.0.7');assert.match(p.el.status.textContent,/草稿/)
+})

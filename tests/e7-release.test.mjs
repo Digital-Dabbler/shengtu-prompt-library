@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtempSync,rmSync,writeFileSync,renameSync,existsSync,mkdirSync} from 'node:fs'
+import {existsSync,mkdirSync,mkdtempSync,renameSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {Server} from 'node:net'
 import {randomUUID} from 'node:crypto'
 import {init711} from '../server/spaces/site711.mjs'
 import {serveLibrary} from '../server/spaces/live.mjs'
@@ -48,8 +49,9 @@ test('独立切换：普通成员可用，旧页面写入拒绝，其他成员�
 })
 test('目录管理：只信直连本机，取消、重复弹窗和选择期间退出都不登记',async t=>{
  const {localManager}=await import('../server/spaces/live.mjs'),bind='127.0.0.1'
- const local=(remoteAddress,headers={})=>localManager({socket:{remoteAddress,localAddress:bind},headers},bind)
+ const local=(remoteAddress,headers={})=>localManager({socket:{remoteAddress,localAddress:bind},headers})
  assert.ok(local(bind));assert.ok(!local('127.0.0.2'));assert.ok(!local(bind,{'x-forwarded-for':bind}))
+ assert.ok(local('::1'));assert.ok(!local('192\x2e168.71.66'))
  const ready=Promise.withResolvers(),gate=Promise.withResolvers();let cancel=true
  const {call,a}=await multi(t,{config:{folders:{choose:async()=>{if(cancel)return null;ready.resolve();return gate.promise}}}})
  const open=()=>call('/libraries',{action:'open'},a)
@@ -267,6 +269,92 @@ test('候选包只收运行模块，不带账号、模型配置、原插件和�
  for(const file of ['data/terms.json','runtime/users.json','server/pi-sdk/auth.json','extension/manifest.json','scripts/backup.mjs','server/spaces/demo.mjs','prototype7/../runtime/users.json','server/pi-sdk/skills/../../auth.json','server/spaces/vault712.dpapi'])assert.ok(!allowed(file),file)
  assert.equal(Object.keys(entrypoints()).length,4)
  for(const code of Object.values(entrypoints()))assert.doesNotMatch(code,/taskkill|47823|--inherit-vault|\binit\b/i)
+})
+
+test('双击入口缺少 Node.js 时给出安装指引，自启入口不受影响',async()=>{
+ const {entrypoints}=await import('../scripts/release-e7.mjs'),entries=entrypoints()
+ for(const name of ['启动词库服务.bat','重启词库服务.bat']){
+  const code=entries[name]
+  assert.match(code,/where \/q node/)
+  assert.match(code,/nodejs\.org/)
+  assert.match(code,/exit \/b 1/)
+  assert.match(code,/--saved/)
+ }
+ for(const name of ['设置开机自动启动.bat','取消开机自动启动.bat'])assert.doesNotMatch(entries[name],/where \/q node/)
+})
+
+test('解析优先用包内自带的 Python，显式指定始终最高',async t=>{
+ const {documentPython,pythonPaths}=await import('../server/spaces/files79.mjs')
+ const paths=pythonPaths()
+ assert.match(paths[0].replaceAll('\\','/'),/\/runtime\/python\/python\.exe$/)
+ assert.equal(new Set(paths).size,paths.length)
+ const saved=process.env.SWC_DOC_PYTHON
+ process.env.SWC_DOC_PYTHON=process.execPath
+ t.after(()=>{if(saved===undefined)delete process.env.SWC_DOC_PYTHON;else process.env.SWC_DOC_PYTHON=saved})
+ assert.equal(documentPython(),process.execPath)
+})
+
+test('打包只保留项目需要的 Python 库，副本自检通过才算完成',async t=>{
+ const {preparePython}=await import('../scripts/python-e7.mjs')
+ const root=mkdtempSync(join(tmpdir(),'swc-py-'))
+ t.after(()=>rmSync(root,{recursive:true,force:true,maxRetries:3}))
+ const source=join(root,'source'),target=join(root,'runtime')
+ for(const name of ['PIL','docx','pandas','numpy'])mkdirSync(join(source,'Lib','site-packages',name),{recursive:true})
+ mkdirSync(join(source,'DLLs'),{recursive:true});mkdirSync(join(source,'tcl'),{recursive:true})
+ writeFileSync(join(source,'python.exe'),'')
+ writeFileSync(join(source,'Lib','site-packages','pandas','x.py'),'')
+ const calls=[],run=(cmd,args)=>{calls.push({cmd,args});return Buffer.from('')}
+ const result=await preparePython(target,{source,run,log:()=>{}})
+ assert.equal(result.python,join(target,'python.exe'))
+ assert.ok(existsSync(join(target,'python.exe'))&&existsSync(join(target,'DLLs')))
+ assert.ok(!existsSync(join(target,'tcl')))
+ assert.ok(existsSync(join(target,'Lib','site-packages','PIL'))&&existsSync(join(target,'Lib','site-packages','docx')))
+ assert.ok(!existsSync(join(target,'Lib','site-packages','pandas'))&&!existsSync(join(target,'Lib','site-packages','numpy')))
+ assert.equal(calls.length,1)
+ assert.equal(calls[0].cmd,join(target,'python.exe'))
+ await assert.rejects(preparePython(join(root,'other'),{source:join(root,'none'),run,log:()=>{}}),/Python/)
+ await assert.rejects(preparePython(join(root,'bad'),{source,run:()=>{throw Error('boom')},log:()=>{}}),/无法导入/)
+ assert.ok(!existsSync(join(root,'bad')))
+})
+
+test('发布时只把本机或私网地址写进插件',async()=>{
+ const {publishHost}=await import('../scripts/release-e7.mjs')
+ assert.equal(publishHost('10\x2e0.0.9'),'10\x2e0.0.9')
+ assert.equal(publishHost('http://192\x2e168.1.5:47823/'),'192\x2e168.1.5')
+ assert.equal(publishHost('172\x2e20.3.4'),'172\x2e20.3.4')
+ assert.equal(publishHost('127.0.0.1'),'127.0.0.1')
+ for(const value of ['8.8.8.8','0.0.0.0','localhost','10\x2e0.0.1:57837','https://10\x2e0.0.1',true])assert.equal(publishHost(value),null,value)
+})
+
+test('内网绑定下本机管理员经内网地址访问仍保留模型与资源库权限',async t=>{
+ const {config7e,init7e,site7e}=await import('../server/spaces/site7e.mjs')
+ const {serveLibrary}=await import('../server/spaces/live.mjs')
+ const {createPiChat}=await import('../server/spaces/chat711.mjs')
+ const root=mkdtempSync(join(tmpdir(),'swc-e7-')),config=config7e(root),env=init7e(config)
+ const chat=createPiChat({models:[],run:assert.fail})
+ let server
+ t.after(async()=>{if(server)await new Promise(r=>server.close(r));rmSync(root,{recursive:true,force:true})})
+ // 正式站点只允许本机注册首位管理员，所以先用本机模式建号。
+ server=await serveLibrary({...config,release:true},env,chat,true,null)
+ const origin='http://127.0.0.1:'+server.address().port
+ const {token}=await (await fetch(origin+'/register',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({name:'本机管理员',password:randomUUID()})})).json()
+ assert.ok(token)
+ await new Promise(r=>server.close(r));server=null
+ // 换成内网绑定；模拟本机经内网地址访问，以及局域网其他成员访问同一个地址。
+ const bind='192\x2e168.20.30',listen=Server.prototype.listen
+ t.mock.method(Server.prototype,'listen',function(port,host){assert.equal(host,'0.0.0.0');return listen.call(this,port,'127.0.0.1')})
+ server=await serveLibrary({...config,release:true,lanAddress:bind},site7e(config),chat,true,{dispatch:async()=>({providers:[],revision:'r'}),makeChat:()=>chat})
+ const host=bind+':'+server.address().port
+ const session=async peer=>{
+  let result
+  const req={method:'GET',url:'/session',headers:{host,origin:'http://'+host,authorization:'Bearer '+token},socket:{remoteAddress:peer}}
+  await server.listeners('request')[0](req,{setHeader(){},writeHead(){},end(value){result=JSON.parse(value)}})
+  return result
+ }
+ const mine=await session(bind)
+ assert.equal(mine.libraryAdmin,true);assert.equal(mine.modelAdmin,true)
+ const other=await session('192\x2e168.20.31')
+ assert.equal(other.libraryAdmin,false);assert.equal(other.modelAdmin,undefined)
 })
 
 test('双击入口默认本机，保存的地址与站点绑定，损坏配置不能触发停机',async t=>{

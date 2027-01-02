@@ -9,7 +9,7 @@
 ## 首次取得代码
 
 1. 在根目录执行 `git config --local core.hooksPath .githooks`，启用本机提交检查。克隆不会自动启用。再执行 `node scripts/guard-e7.mjs` 核对暂存区。仅允许固定清单中的文件。不要绕过钩子；远端仍应限制访问并独立审核。自动检查不能识别所有混入源代码的私人文字。
-2. 在 Windows、Node 24.20 环境，审核依赖后在 server/pi-sdk 下运行 `npm ci --ignore-scripts` 安装锁定依赖。文档组件需要 Python 和 lxml、openpyxl、Pillow、python-docx、python-pptx、pypdf，可以用 SWC_DOC_PYTHON 指定解释器。依赖目录不提交。
-3. 回根目录执行 `node scripts/release-e7.mjs 新目录`，输出 server7e 与 collector7e。不要将生成目录提交。只将 collector7e 交给使用者加载，服务器程序不含真实账号和授权。
-4. 在独立机器确认端口 47823 空闲后，进入生成的 server7e，首次运行 `node scripts/launch-e7.mjs init`。不要在同一个 Windows 用户下重复建站。双击启动后由本机创建管理员，独立配置模型。不得把其他部署点的密钥或数据库复制到本仓库。
+2. Windows 环境安装 Node.js v24.20。版本不符时启动只提示、不阻断，可先试；出现异常再换回 v24.20。首次双击启动会自动在 server/pi-sdk 下安装锁定依赖（需联网，1-3 分钟），也可手动运行 `npm ci --ignore-scripts`。依赖目录不提交。源码目录解析 Word、Excel、PowerPoint、PDF 和图片需要本机 Python 与 lxml、openpyxl、Pillow、python-docx、python-pptx、pypdf，可用 SWC_DOC_PYTHON 指定；缺失只影响这些功能，不影响启动。发布包已自带 Python，目标电脑不需要另装。
+3. 回根目录执行 `node scripts/release-e7.mjs 新目录 [内网地址]`，输出 server7e 与 collector7e。打包时会从本机可用的 Python 复制一份精简运行时（保留项目需要的库，约 76 MB）放进 server7e，并用副本自身导入校验，不依赖目标电脑装 Python 或 DSH。同时把服务器地址写进插件：不填地址时读取本机上次启动的内网地址，都没有则用 127.0.0.1。同事加载 collector7e 后打开侧栏会自动连接，不用手填地址；地址变了可在侧栏点「更换服务器」。不要将生成目录提交。只将 collector7e 交给使用者加载，服务器程序不含真实账号和授权。
+4. 在独立机器确认端口 47823 空闲后，进入生成的 server7e，直接双击`启动词库服务.bat`：首次会自动建立本机站点（数据放在当前用户的应用数据区 swc-team7），以后只校验、不重建，也不会重复建站。启动后由本机创建管理员，独立配置模型。注册管理员后再双击，会自动改用本机正在用的内网地址（跳过代理和虚拟网卡，有线优先）并记住，同事可直接访问；本机仍可用 127.0.0.1 打开，地址记录失效时自动重选。要换地址时手动指定一次即可。不得把其他部署点的密钥或数据库复制到本仓库。
 5. 经许可后使用 `node scripts/launch-e7.mjs restart 服务器私网地址` 在可信内网提供服务。管理员开启邀请，成员自行注册，完成后关闭。HTTP 未加密；不要开放公网。备份在程序目录以外，同盘备份不能防整盘损坏。

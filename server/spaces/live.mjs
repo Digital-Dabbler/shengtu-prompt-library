@@ -1,6 +1,6 @@
 // 站点、模型和网络均由启动方显式提供。7E 不从请求或旧数据推断运行模式。
 import {createServer} from 'node:http'
-import {network7d} from './network7d.mjs'
+import {network7d,isLocalRequest} from './network7d.mjs'
 import {once} from 'node:events'
 import {readFileSync,lstatSync} from 'node:fs'
 import {chooseFolder,revealFolder,verifyParent} from './folder7.mjs'
@@ -100,9 +100,9 @@ function selections(env){
  }
  return {select,forget,current}
 }
+// 资源库管理等敏感操作只允许坐在本机的人发起：回环或本机自身地址，且不经代理转发。
 export function localManager(req,bind){
- return req.socket.remoteAddress===bind&&req.socket.localAddress===bind&&
-  !Object.keys(req.headers).some(k=>/^(forwarded$|x-forwarded-|x-real-ip$|via$)/i.test(k))
+ return isLocalRequest(req,bind)&&!Object.keys(req.headers).some(k=>/^(forwarded$|x-forwarded-|x-real-ip$|via$)/i.test(k))
 }
 export async function startLive(config=settings(process.env)){
  return serveLibrary(config,site(config),createChat(config.chatModel),false)
@@ -128,7 +128,7 @@ export async function serveLibrary(config,env,chat,native,admin){
   const invites=releaseMode?invitations(env):null
   let registered=!!initialAdmin,adminId=initialAdmin?.id
   if(initialAdmin){env.sealAdmin?.(initialAdmin);defaultOwners(env,initialAdmin)}
-  const handoff=releaseMode?null:createHandoff({native,lan,auth})
+  const handoff=releaseMode?null:createHandoff({native,auth})
   if(lan)check(auth.users().some(u=>u.admin),'请先在本机注册管理员，再启用局域网')
   const uploads=native?createUploads(env.runtime):null
   const catalog=releaseMode&&env.catalog,choices=catalog&&selections(env),opened=new Map()
@@ -152,13 +152,13 @@ export async function serveLibrary(config,env,chat,native,admin){
   const intakeBusy=()=>[...opened.values()].some(x=>x.smart.busy())
   const server=createServer(async(req,res)=>{
    res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff')
-   const parent=releaseMode?'chrome-extension://liaichnoocimilefilmcambpdhllcjhd':native&&(!lan||config.testPanel74===true)?'chrome-extension://apmnhonahaoeelojhkjbbgijkfaaegba':"'none'"
+   const parent=releaseMode?'chrome-extension://liaichnoocimilefilmcambpdhllcjhd':native?'chrome-extension://apmnhonahaoeelojhkjbbgijkfaaegba':"'none'"
    res.setHeader('Content-Security-Policy',`default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors ${parent}; form-action 'self'`)
     const json=(status,result)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(result))}
     if(server.draining)return json(503,{error:'服务正在停止'})
    const path=req.url
    if(!network.accept(req,server.address().port))return json(403,{error:'请通过当前词库服务地址访问'})
-   if(path==='/register'&&lan&&!releaseMode)return json(403,{error:'仅允许在本机注册测试账号'})
+   if(path==='/register'&&!isLocalRequest(req,network.bind)&&!releaseMode)return json(403,{error:'仅允许在本机注册测试账号'})
    const token=req.headers.authorization?.match(/^Bearer (.+)$/)?.[1]
    const operation=path==='/api'||path==='/api/capture';if(operation)active++
    try{
@@ -271,7 +271,7 @@ export async function serveLibrary(config,env,chat,native,admin){
      check(fallback,'没有可用的内置资源库');choices.select(user.id,fallback.id);info.current=fallback.id
     }
     const current=selected(),{store,library,smart}=workspace(current),run=input=>operate(store,library,user,auth,input)
-    if(get)return json(200,{user,current,...native&&{changes74:true},...releaseMode&&user.admin&&{memberAdmin:true},...admin&&!lan&&user.admin&&{modelAdmin:true},...info??{libraries:env.libraries.map(({id,name})=>({id,name}))},categoryNames,access:run({op:'access'})})
+    if(get)return json(200,{user,current,...native&&{changes74:true},...releaseMode&&user.admin&&{memberAdmin:true},...admin&&user.admin&&localManager(req,network.bind)&&{modelAdmin:true},...info??{libraries:env.libraries.map(({id,name})=>({id,name}))},categoryNames,access:run({op:'access'})})
     if(req.headers['x-library']!==current)return json(412,{error:'资源库已切换，请重新加载'})
     if(checking)return json(200,changes74(store,user.id,run({op:'access'})))
     if(path==='/handoff'){
@@ -289,7 +289,7 @@ export async function serveLibrary(config,env,chat,native,admin){
       return json(200,invites.manage(body))
      }
      if(body.op==='modelAdmin'){
-      if(lan||!admin||!user.admin)return json(403,{error:'仅本机模式管理员可管理模型'})
+      if(!localManager(req,network.bind)||!admin||!user.admin)return json(403,{error:'请在本机管理模型'})
       if(body.action!=='get')check(!intakeBusy()&&!chat.busy(),'正在处理任务，请结束后再调整或测试模型')
       return json(200,await admin.dispatch(body,settings=>{
        chat.close();chat=admin.makeChat(settings)
@@ -329,7 +329,7 @@ export async function serveLibrary(config,env,chat,native,admin){
    finally{if(operation)active--}
   })
   server.busy=()=>!!(active||parsing||picking||chat.busy()||intakeBusy())
-  server.listen(config.port,network.bind);await once(server,'listening');server.once('close',()=>{chat.close();for(const x of opened.values())x.smart.close();release()});return server
+  server.listen(config.port,network.listen);await once(server,'listening');server.once('close',()=>{chat.close();for(const x of opened.values())x.smart.close();release()});return server
  }catch(e){release();throw e}
 }
 if(import.meta.main){

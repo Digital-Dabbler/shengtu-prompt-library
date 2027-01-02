@@ -5,14 +5,20 @@ import {join,extname} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const worker=fileURLToPath(new URL('./files79.py',import.meta.url))
+const bundled=fileURLToPath(new URL('../../runtime/python/python.exe',import.meta.url))
 const limit=20*1024*1024
 
-export function documentPython(){
- const runtime='dsh-runtimes/dsh-primary-runtime/dependencies/python/python.exe'
- const paths=[join(homedir(),'.dsh',runtime)]
+// 发布包自带 Python 优先，其次才看本机已装环境；显式指定始终最高。
+export function pythonPaths(){
+ const runtime=join('dsh-runtimes','dsh-primary-runtime','dependencies','python','python.exe')
+ const paths=[bundled]
  if(process.env.LOCALAPPDATA)paths.push(join(process.env.LOCALAPPDATA,'DeepSeek Harness',runtime))
- const python=process.env.SWC_DOC_PYTHON||paths.find(p=>existsSync(p))
- if(!python||!existsSync(python)||!existsSync(worker))throw Error('找不到本机文档解析组件，请联系管理员检查安装')
+ paths.push(join(homedir(),'.dsh',runtime))
+ return paths
+}
+export function documentPython(){
+ const python=process.env.SWC_DOC_PYTHON||pythonPaths().find(p=>existsSync(p))
+ if(!python||!existsSync(python)||!existsSync(worker))throw Error('找不到文档解析组件，请重新生成发布包，或用 SWC_DOC_PYTHON 指定可用的 Python')
  return python
 }
 

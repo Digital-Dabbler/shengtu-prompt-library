@@ -3,8 +3,8 @@ import {randomBytes} from 'node:crypto'
 import {check} from './site.mjs'
 
 const lifetime=30000
-export function createHandoff({native,lan,auth}){
- if(native!==true||lan!==false)return null
+export function createHandoff({native,auth}){
+ if(native!==true)return null
  const pending=new Map()
  function take(ticket){
   const entry=pending.get(ticket)

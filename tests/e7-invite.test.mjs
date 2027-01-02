@@ -96,11 +96,11 @@ test('错站复制、损坏记录、丢失身份文件均不能放行注册',asy
 test('仅模拟私网地址与远端请求，首位不得远程注册，普通成员可自助加入且不开放模型管理',async t=>{
  const {start,signup,env}=await fixture(t)
  const lanAddress='192\x2e168.20.30',listen=Server.prototype.listen
- // 保证真正的监听只在回环地址；不对本机网络的其他设备暴露测试站。
- t.mock.method(Server.prototype,'listen',function(port,host){assert.equal(host,lanAddress);return listen.call(this,port,'127.0.0.1')})
+ // 局域网模式绑定所有接口，但请求只放行本机与指定地址；测试仍只真监听回环。
+ t.mock.method(Server.prototype,'listen',function(port,host){assert.equal(host,'0.0.0.0');return listen.call(this,port,'127.0.0.1')})
  await assert.rejects(start({lanAddress}),/管理员/)
  t.mock.restoreAll();await start();const {token}=await signup('本机管理员')
- t.mock.method(Server.prototype,'listen',function(port,host){assert.equal(host,lanAddress);return listen.call(this,port,'127.0.0.1')})
+ t.mock.method(Server.prototype,'listen',function(port,host){assert.equal(host,'0.0.0.0');return listen.call(this,port,'127.0.0.1')})
  const server=await start({lanAddress}),host=lanAddress+':'+server.address().port
  async function call(url,data,auth,status){
   const req={method:data?'POST':'GET',url,headers:{host,origin:'http://'+host,'content-type':'application/json','x-library':env.current.id,authorization:'Bearer '+auth},socket:{remoteAddress:'192\x2e168.20.31'},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify(data))}}

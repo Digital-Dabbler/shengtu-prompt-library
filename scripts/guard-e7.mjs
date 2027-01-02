@@ -8,7 +8,7 @@ const groups={
  'shared':'adjust.mjs compose.mjs plan-editor.mjs prompts.mjs protect.mjs reverse.mjs samples.mjs studio.mjs suggest.mjs workshop.mjs',
  'prototype7':'app.mjs attachments79.mjs bulk7.css bulk7.mjs chat78.css chat78.mjs client7.mjs collect74.css collect74.mjs creative7.css creative7.mjs dock.css dock.mjs icons.mjs intake7.css intake7.mjs live7.mjs markdown713.mjs model-admin712.mjs model.mjs panel.css panel.html partition75.mjs pics74.css pics74.mjs plans7.mjs reverse.css reverse.mjs share-key.mjs share.css share.mjs sharing7.css sharing7.mjs smart7.css smart7.mjs sync74.mjs workspace7.mjs',
  'prototype7/art':'1.svg 2.svg 3.svg 4.svg 5.svg 6.svg',
- 'scripts':'backup-core7.mjs backup-d75.mjs backup-e7.mjs c71-backup.mjs compile.mjs launch-e7.mjs library-paths.mjs site-d75.mjs snapshot-core7.mjs supervisor-d75.mjs supervisor-e7.mjs worker-d75.mjs worker-e7.mjs release-e7.mjs pack-e7.mjs startup-e7.ps1 guard-e7.mjs',
+ 'scripts':'backup-core7.mjs backup-d75.mjs backup-e7.mjs c71-backup.mjs compile.mjs launch-e7.mjs library-paths.mjs site-d75.mjs snapshot-core7.mjs supervisor-d75.mjs supervisor-e7.mjs worker-d75.mjs worker-e7.mjs release-e7.mjs pack-e7.mjs python-e7.mjs startup-e7.ps1 guard-e7.mjs',
  'server/pi-sdk':'native.mjs package-lock.json package.json providers713.mjs runtime.mjs skills72.mjs tools.mjs',
  'server/pi-sdk/skills':'art-prompt/SKILL.md game-art/SKILL.md game-art/references/readability.md image-analysis/SKILL.md library-standard/SKILL.md library-standard/references/examples.md library-standard/references/provenance.md office-documents/SKILL.md office-documents/references/workbook.md plan-summary/SKILL.md term-reuse/SKILL.md',
  'server':'reverse-prompt.mjs',

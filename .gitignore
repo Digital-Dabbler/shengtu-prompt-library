@@ -67,6 +67,7 @@
 !/scripts/launch-e7.mjs
 !/scripts/library-paths.mjs
 !/scripts/pack-e7.mjs
+!/scripts/python-e7.mjs
 !/scripts/release-e7.mjs
 !/scripts/site-d75.mjs
 !/scripts/snapshot-core7.mjs

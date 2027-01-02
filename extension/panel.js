@@ -43,11 +43,8 @@
     input.value=new URL(state.site).host;input.oninput();input.focus()
   }
   cancel.onclick=()=>{if(ready&&!changing)display(true)}
-  form.onsubmit=async event=>{
-    event.preventDefault()
-    if(changing||!state||submit.disabled)return
-    const address=serverSite(input.value)
-    if(!address){status.textContent='请输入本机或内网地址，只支持 47823 端口。';return}
+  async function connect(address){
+    if(changing||!state)return
     if(address===state.site&&ready)return display(true)
     if(address!==state.site&&state.site&&confirmed!==address){
       confirmed=address;submit.textContent='确认更换服务器'
@@ -63,6 +60,13 @@
     }
     else{state={...state,site:result.site,version:result.version};load()}
     if(deferred){const next=deferred;deferred=null;switched(next)}
+  }
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    if(changing||!state||submit.disabled||input.disabled)return
+    const address=serverSite(input.value)
+    if(!address){status.textContent='请输入本机或内网地址，只支持 47823 端口。';return}
+    await connect(address)
   }
   window.addEventListener('message',async event=>{
     if(!frame||event.source!==frame.contentWindow||event.origin!==new URL(state.site).origin)return
@@ -91,6 +95,12 @@
     if(!result?.ok)throw Error()
     state={windowId,site:result.site,panel:result.panel,version:result.version}
     if(serverSite(state.site))load()
-    else{submit.disabled=false;input.focus()}
+    else{
+      // 发布时可带默认地址：首次打开直接连接，连不上再退回手填。
+      const preset=typeof defaultServer==='string'?serverSite(defaultServer):null
+      submit.disabled=input.disabled=false
+      if(preset){input.value=new URL(preset).host;await connect(preset)}
+      else input.focus()
+    }
   }catch{status.textContent='未能读取连接设置，请重新打开侧栏。'}
 })()
